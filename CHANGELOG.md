@@ -6,6 +6,66 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+**One model call by default on every surface, and Windows support.**
+
+### Changed
+- **`volante_run` answers in one model call.** The MCP tool used to plan a task DAG, run it
+  and synthesise the result for every goal. Across 72 paired runs that cost 8.8x as much as
+  one call and was not measurably better. Pass `orchestrate: true` for the old behaviour. You
+  need it when the goal has to run code, read a file or fetch a URL, which one call cannot do.
+- **The Web UI answers in one call too.** Tick **Orchestrate** for the old behaviour. On a
+  subscription-only setup the planning probe now waits for the first orchestrated run instead
+  of running at every start.
+- **`--model` and `--provider` decide who answers.** They only ever set the planner, which the
+  default one-call path does not have, so they were ignored there. Now only the models you name
+  are used, for failover and `--verify` as well. When none of them can take the goal, Volante
+  says why and exits with code 2 before it sends anything.
+- **A streamed answer is printed once.** The CLI used to repeat it under `FINAL:`. A script that
+  looks for that line needs `--no-stream`, or better `--json`.
+- **`VOLANTE_MAX_SUBSCRIPTION_CALLS` covers one-call runs**, and the call that writes the
+  `--verify` checks counts toward it.
+- **The Claude Code plugin no longer ships the `orchestrate` skill.** It told agents to split
+  work across models, which is what the measurement argues against. `/volante:run` stays.
+
+### Added
+- **A one-call entry point for library users:** `make_direct_runtime_factory` and
+  `Runtime.aanswer`. `aexecute` still plans and orchestrates.
+
+### Fixed
+- **Running code, piped output and subscription CLIs work on Windows.** The test suite now runs
+  there in CI.
+  - `--verify` and `run_python` never worked there, and `--verify` was billed all the same. Both
+    now run through Docker Desktop. `VOLANTE_SANDBOX=subprocess` relies on POSIX process groups,
+    so it is refused on Windows.
+  - Output sent to a pipe or a file is UTF-8. It crashed on the first character outside the
+    legacy code page.
+  - A `claude` or `codex` that npm installed is found, and `claude` gets the variables without
+    which it has no network. Checked with `claude`, not yet with `codex`.
+  - Stopping a subscription CLI also stops the processes it started.
+- **A cut-off answer no longer ends the run.** It raised an error after the call had been
+  billed, and the usage ledger never heard of it. Now the next ranked model is asked, every call
+  is recorded, and a run where nobody finishes still returns the text it got.
+- **A Claude answer may take longer than two minutes** through MCP, `--json`, `--no-stream` and
+  the library. Those asked for an unstreamed reply, which is silent until it is finished, and the
+  120-second limit on silence cut it off. Every Claude call now streams between Volante and
+  Anthropic, so a proxy behind `ANTHROPIC_BASE_URL` has to support streaming.
+- **An overload or a dropped connection in the middle of an answer counts as an outage.** An
+  orchestrated run tries the next model instead of failing.
+- **`--verify` looks for a sandbox before it pays for the checks.** The first download of the
+  sandbox image no longer counts against the time limit of the code it runs, and
+  `.runs/<id>/` is removed afterwards.
+- **Only a missing price is reported as one.** Every run on Ollama or Codex ended with a warning
+  that the cost shown was not what you were charged, which was false. The warning now names only
+  card-billed models that ran without a configured rate.
+- **`--json` explains the routing of a one-call run**: every candidate with its score or the
+  reason it was rejected. `--prefer` is reported as you set it, not always as `quality`.
+- **The Web UI keeps the text it had streamed when a run fails.**
+
+### Security
+- **On Windows the CLI and the MCP server no longer start a program found in the current
+  folder.** Windows looks there before `PATH`, so a cloned repository could bring its own
+  `docker.exe` and have it run.
+
 ## [0.10.1] - 2027-01-01
 
 **Claude API calls work again on a fresh install.**
