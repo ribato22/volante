@@ -21,28 +21,23 @@ from volante.types import (
 
 FENCE = "`" * 3
 
-# Output teks "kuat": code (mungkin skor 0 di runner goal ini) + tanda test + README,
-# sehingga composite = 0.30 apa pun reference_test-nya. Mengalahkan output kosong
-# (composite 0.0) secara deterministik untuk arm baseline & orchestration.
-STRONG = (
-    f"{FENCE}python\ndef solution():\n    return 1\n{FENCE}\n"
-    "def test_it():\n    assert True\n"
-    "# README\nrun the tests with pytest\n"
+# Right for some of the hidden cases of both goals used here, `slugify` and `roman`, so it
+# beats an empty answer and broken code, which pass none.
+_PARTLY_RIGHT = (
+    "def slugify(text):\n    return text.lower().replace(' ', '-')\n"
+    "def to_roman(n):\n    return 'I' * n\n"
+    "def from_roman(s):\n    return len(s)\n"
 )
+STRONG = f"{FENCE}python\n{_PARTLY_RIGHT}{FENCE}\n"
 WEAK = ""
 
 SCORE_KEYS = {"code", "has_tests", "has_readme", "composite"}
 ARM_NAMES = {"baseline", "orchestration", "agentic"}
 AGG_KEYS = {"wins", "ties", "cost_total", "any_estimated", "verdict"}
 
-# Kode tool agentic: HANYA menulis solution.py rusak (tanpa test/readme) -> composite 0.
+# Kode tool agentic: HANYA menulis solution.py rusak -> skor 0.
 _A_WEAK_CODE = "open('solution.py','w').write('def f():\\n    return 1\\n')\n"
-# Kode tool agentic: solution rusak + test_*.py + README -> composite 0.30 (test+readme).
-_A_MID_CODE = (
-    "open('solution.py','w').write('def f():\\n    return 1\\n')\n"
-    "open('test_x.py','w').write('def test_ok():\\n    assert True\\n')\n"
-    "open('README.md','w').write('# readme\\n')\n"
-)
+_A_MID_CODE = f"open('solution.py','w').write({_PARTLY_RIGHT!r})\n"
 
 
 def _model(model_id: str = "strong-model") -> ModelInfo:
@@ -155,7 +150,7 @@ async def test_run_suite_shape_and_orchestration_verdict():
 
 
 async def test_run_suite_agentic_majority_verdict():
-    # baseline & orchestration lemah; agentic menulis test+readme -> agentic menang.
+    # baseline & orchestration lemah; agentic sebagian benar -> agentic menang.
     make_runtime, _ = _factory(lambda goal: WEAK)
     provider = FakeProvider(
         responses=(
@@ -275,8 +270,8 @@ async def test_every_paid_answer_is_handed_over_as_it_arrives():
     ]
     assert rows[0]["result"]["output"] == "an answer"
     assert rows[1]["result"]["final"] == STRONG
-    assert "return 1" in rows[2]["result"]["solution_code"]
-    assert rows[2]["score"]["composite"] == pytest.approx(0.30)
+    assert "def slugify" in rows[2]["result"]["solution_code"]
+    assert 0.0 < rows[2]["score"]["composite"] < 1.0
     arms = result["per_goal"][0]["arms"]
     assert arms["baseline"]["tokens"] == {"in": 10, "out": 20}
     assert arms["orchestration"]["tokens"] == {"in": 50, "out": 80}

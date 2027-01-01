@@ -416,12 +416,9 @@ def test_the_agentic_arm_can_reach_the_ceiling() -> None:
 
 
 def test_the_agentic_arm_gets_no_floor_for_tests_and_a_readme() -> None:
-    """Tests and a README are worth 0.30 of the composite for a single-file goal.
-
-    A repo goal states the project already HAS both, so every competent model produces
-    them and the two flags become constants — a floor under an arm that changed
-    nothing. Worse, they would be a floor under ONE arm, and a scale that differs by
-    arm cannot compare arms.
+    """A repo goal states the project already HAS both, so every competent model produces
+    them. As points they would be a floor under an arm that changed nothing. Worse, they
+    would be a floor under ONE arm, and a scale that differs by arm cannot compare arms.
     """
     from eval.harness import score_agentic
 

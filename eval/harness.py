@@ -574,28 +574,26 @@ def repo_files_for(output: str, repo: RepoSpec | None) -> dict[str, str] | None:
 
 
 def score_task(output: str, reference_test: str, repo: RepoSpec | None = None) -> dict[str, float]:
-    """Skor komposit berbobot: code .7 / has_tests .15 / has_readme .15.
+    """Skor = bagian test tersembunyi yang lulus (`composite` == `code`).
 
     `reference_test` diteruskan apa adanya ke score_code (runner per-goal). Key
     non-numerik `measured` (bool) ikut dibawa untuk sinyal H2; mean_scores
     mengabaikannya saat merata-rata.
 
-    A REPO goal scores on code alone. Its prompt states the existing project already
-    has tests and a README, so every competent model emits both and the two flags
-    become constants worth 0.30 — a floor under an answer that changed nothing, which
-    is precisely the free-point rule this suite exists to respect. They are still
-    reported, because a flag that stopped being scored should not also stop being
-    visible."""
+    Until 2027 a single-file goal gave 0.15 for tests and 0.15 for a README, each
+    counted as present when the words were there. That was a floor of 0.30 under an
+    answer that solved nothing, and `guardkit` asks for neither: an arm that added a
+    README won it with worse code. Both are still reported, because a flag that stopped
+    being scored should not also stop being visible."""
     repo_files = repo_files_for(output, repo)
     code, measured = _score_reference(output, reference_test, repo_files)
     has_tests = 1.0 if "def test_" in output else 0.0
     has_readme = 1.0 if ("readme" in output.lower() or _README_HEADING.search(output)) else 0.0
-    composite = code if repo is not None else 0.7 * code + 0.15 * has_tests + 0.15 * has_readme
     return {
         "code": code,
         "has_tests": has_tests,
         "has_readme": has_readme,
-        "composite": composite,
+        "composite": code,
         "measured": measured,
     }
 
@@ -856,10 +854,9 @@ def score_agentic(
         "code": code,
         "has_tests": ht,
         "has_readme": hr,
-        # Code alone for a repo goal, exactly as in `score_task`. Weighting the two
-        # flags here would put a 0.30 floor under an agentic run that changed nothing,
-        # and would do it for ONE arm — a scale that differs by arm cannot compare arms.
-        "composite": code if repo is not None else 0.7 * code + 0.15 * ht + 0.15 * hr,
+        # Code alone, exactly as in `score_task`: a scale that differs by arm cannot
+        # compare arms.
+        "composite": code,
         "measured": measured,
     }
 

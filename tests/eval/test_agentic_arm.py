@@ -205,6 +205,6 @@ def test_score_agentic_good_vs_broken() -> None:
     sg = score_agentic(good, _REF)
     sb = score_agentic(broken, _REF)
     assert sg["code"] == 1.0
-    assert sg["composite"] == pytest.approx(0.7 * 1.0 + 0.15 + 0.15)
+    assert sg["composite"] == 1.0
     assert sb["code"] < 1.0
-    assert sb["composite"] < sg["composite"]
+    assert sb["composite"] == sb["code"]  # tests and a README add no points

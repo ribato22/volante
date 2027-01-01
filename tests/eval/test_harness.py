@@ -511,7 +511,7 @@ def test_clean_env_strips_api_keys_keeps_path(monkeypatch):
     assert not any(k.endswith("_KEY") for k in env)
 
 
-# --- score_task (komposit .7 / .15 / .15) ----------------------------------
+# --- score_task (tests and a README are recorded, never scored) -------------
 
 
 def test_score_task_full_composite():
@@ -527,13 +527,15 @@ def test_score_task_full_composite():
     assert result["composite"] == pytest.approx(1.0)
 
 
-def test_score_task_code_only_weighting():
+def test_score_task_takes_nothing_off_for_what_a_goal_never_asked_for():
+    """`guardkit` asks for a module and nothing else. An arm that added a README won it with
+    worse code, 0.77 against 0.68."""
     body = f"{FENCE}python\n{GOOD_CODE}{FENCE}\n"
     result = score_task(body, REFERENCE_TEST)
     assert result["code"] == 1.0
     assert result["has_tests"] == 0.0
     assert result["has_readme"] == 0.0
-    assert result["composite"] == pytest.approx(0.7)  # 0.7*code only
+    assert result["composite"] == 1.0
 
 
 def test_score_task_detects_tests_and_readme_independently():
@@ -541,6 +543,7 @@ def test_score_task_detects_tests_and_readme_independently():
     r1 = score_task(only_tests, REFERENCE_TEST)
     assert r1["has_tests"] == 1.0
     assert r1["has_readme"] == 0.0
+    assert r1["composite"] == 0.0  # and no points for the words alone
 
     only_readme = "# My Project\nSome description of the tool.\n"
     r2 = score_task(only_readme, REFERENCE_TEST)
@@ -719,9 +722,8 @@ async def test_run_eval_runs_k_times_and_returns_compare_dict():
     )
     assert len(runtimes) == 2  # tiap sisi berjalan EVAL_K=2 kali
     assert set(result) >= {"orch_composite", "base_composite", "winner"}
-    # GOOD_CODE: code=1.0, tanpa test/README -> composite 0.7 (rata-rata k identik).
-    assert result["orch_composite"] == pytest.approx(0.7)
-    assert result["base_composite"] == pytest.approx(0.7)
+    assert result["orch_composite"] == 1.0
+    assert result["base_composite"] == 1.0
 
 
 # --- a ``` inside a string literal must not truncate the extraction ---------- #
