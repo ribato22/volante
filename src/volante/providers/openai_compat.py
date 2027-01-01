@@ -98,9 +98,11 @@ def _to_chat_messages(messages: list[CanonicalMessage]) -> list[dict]:
                             "id": b.id,
                             "type": "function",
                             "function": {"name": b.name, "arguments": json.dumps(b.input)},
+                            **({"extra_content": b.native} if b.native else {}),
                         }
                         for b in tool_uses
                     ],
+                    **(m.native or {}),
                 }
             )
             continue
@@ -189,7 +191,9 @@ class OpenAICompatProvider:
         api_key: str,
         model: str,
         *,
-        timeout: float = 120.0,
+        # The SDK's own default. An unstreamed answer is silent until it is finished, so this
+        # caps all of it, and a model that thinks first can write for minutes.
+        timeout: float = 600.0,
         config: BackendConfig | None = None,
         billing: str = "card",
     ) -> None:
@@ -239,6 +243,7 @@ class OpenAICompatProvider:
 
         Reasoning models reject `max_tokens` and any `temperature` but 1. The 400 is not
         billed and the answer is remembered, so a model costs at most two extra round trips.
+        A `temperature` needs no code: Kimi only says so in words, and no answer depends on it.
         """
         while True:
             kwargs = self._request_kwargs(req)
@@ -248,9 +253,12 @@ class OpenAICompatProvider:
                 # Checked against what THIS call sent, not `_rejected`: a parallel call may
                 # have recorded the same rejection first. It also ends the loop, because a
                 # recorded parameter is not sent again.
-                if (err.param, err.code) not in _UNSUPPORTED or err.param not in kwargs:
+                param = err.param if (err.param, err.code) in _UNSUPPORTED else None
+                if param is None and "temperature" in str(err).lower():
+                    param = "temperature"
+                if param not in kwargs:
                     raise
-                self._rejected.add(err.param)
+                self._rejected.add(param)
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         start = time.monotonic()
@@ -262,6 +270,7 @@ class OpenAICompatProvider:
 
         choice = resp.choices[0]
         text_out = choice.message.content or ""
+        reasoning = getattr(choice.message, "reasoning_content", None)
         tool_calls = getattr(choice.message, "tool_calls", None) or []
         content: list[ContentBlock] = []
         if text_out:
@@ -277,7 +286,10 @@ class OpenAICompatProvider:
             # loop turns it into a tool error naming what arrived, which is a
             # correction the model can act on; coercing it here would report the same
             # call as a missing argument and hide why it was missing.
-            content.append(ToolUseBlock(id=tc.id, name=tc.function.name, input=args))
+            signature = getattr(tc, "extra_content", None)
+            content.append(
+                ToolUseBlock(id=tc.id, name=tc.function.name, input=args, native=signature)
+            )
         if not content:
             content = [TextBlock(text="")]
         stop_reason = _canonical_stop_reason(choice.finish_reason)
@@ -303,11 +315,13 @@ class OpenAICompatProvider:
             model=resp.model or self.model,
             stop_reason=stop_reason,
             latency_ms=latency_ms,
+            native={"reasoning_content": reasoning} if reasoning else None,
         )
 
     async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
         start = time.monotonic()
         text_parts: list[str] = []
+        reasoning = ""
         tool_acc: dict[int, dict] = {}
         finish_reason: str | None = None
         stopped = False
@@ -327,6 +341,7 @@ class OpenAICompatProvider:
                         continue
                     choice = chunk.choices[0]
                     delta = choice.delta
+                    reasoning += getattr(delta, "reasoning_content", None) or ""
                     piece = getattr(delta, "content", None)
                     if piece:
                         text_parts.append(piece)
@@ -335,10 +350,11 @@ class OpenAICompatProvider:
                             break
                     for tc in getattr(delta, "tool_calls", None) or []:
                         acc = tool_acc.setdefault(
-                            tc.index, {"id": None, "name": None, "arguments": ""}
+                            tc.index, {"id": None, "name": None, "arguments": "", "native": None}
                         )
                         if tc.id:
                             acc["id"] = tc.id
+                        acc["native"] = getattr(tc, "extra_content", None) or acc["native"]
                         fn = getattr(tc, "function", None)
                         if fn is not None:
                             if getattr(fn, "name", None):
@@ -364,7 +380,9 @@ class OpenAICompatProvider:
                 args = json.loads(raw) if raw else {}
             except (ValueError, TypeError):
                 args = {}
-            content.append(ToolUseBlock(id=acc["id"] or "", name=acc["name"] or "", input=args))
+            content.append(
+                ToolUseBlock(acc["id"] or "", acc["name"] or "", args, native=acc["native"])
+            )
         if not content:
             content = [TextBlock(text="")]
         stop_reason = "early_stop" if stopped else _canonical_stop_reason(finish_reason)
@@ -390,4 +408,5 @@ class OpenAICompatProvider:
             model=model_name,
             stop_reason=stop_reason,
             latency_ms=latency_ms,
+            native={"reasoning_content": reasoning} if reasoning else None,
         )

@@ -22,6 +22,15 @@ All notable changes to this project are documented here. The format is based on
   back without their thinking blocks. No request failed, but Claude lost the reasoning that had
   led to each tool call. Volante now needs version 0.47 or later of the `anthropic` package, the
   first that supports thinking.
+- **Models that think first work through an OpenAI-compatible endpoint.** These come from the
+  providers' documentation and were checked against a local server, not yet against their APIs.
+  - In agentic tasks, Volante sends back the reasoning that GLM, Kimi and DeepSeek want returned,
+    and the signature that Gemini puts on a tool call. Kimi, DeepSeek, and Gemini 3 and 4 reject
+    the next request without it, so such a task ended at its second turn.
+  - Kimi K3 accepts no temperature but 1. It says so in words that Volante did not recognise, and it
+    is the default `MOONSHOT_API_KEY` model, so every call to it failed.
+  - An answer that is not streamed may take ten minutes. It was cut off after two, and billed.
+- An account without balance at Z.ai or DeepSeek is not retried. Volante goes on to your next model.
 - A run that the sandbox stops for printing too much always reports exit code -9. On a busy
   machine it sometimes reported 255.
 - The README quotes the false-alarm rate of the `--verify` prompt that ships: it flagged 0 of 8

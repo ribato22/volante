@@ -185,6 +185,7 @@ _QUOTA_SIGNALS: tuple[str, ...] = (
     "out of credit",
     "insufficient_quota",  # OpenAI error code
     "insufficient quota",
+    "insufficient balance",  # Z.ai 429, DeepSeek 402
     "exceeded your current quota",
     "quota exceeded",
     "usage limit",  # plan cap

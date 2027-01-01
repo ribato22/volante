@@ -65,9 +65,10 @@ async def test_construct_passes_base_url_api_key_and_default_timeout(monkeypatch
     assert provider.name == "openai_compat"
     assert capture["base_url"] == "https://api.moonshot.cn/v1"
     assert capture["api_key"] == "sk-test"
-    assert capture["timeout"] == 120.0
+    # An unstreamed answer is silent until it is finished, and a thinking model takes minutes.
+    assert capture["timeout"] == 600.0
     assert capture["max_retries"] == 0
-    assert provider.timeout == 120.0
+    assert provider.timeout == 600.0
 
 
 async def test_custom_timeout_is_forwarded_to_client(monkeypatch):

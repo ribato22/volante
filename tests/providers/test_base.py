@@ -178,6 +178,8 @@ def test_generic_configuration_failures_are_not_candidate_unavailable(
         "Error code: 429 - insufficient_quota",
         "You exceeded your current quota, please check your plan and billing details.",
         "billing_hard_limit_reached",
+        "Insufficient balance or no resource package. Please recharge.",  # Z.ai, as a 429
+        "Error code: 402 - Insufficient Balance",  # DeepSeek
     ],
 )
 def test_is_quota_exhausted_true_for_depletion(msg: str) -> None:

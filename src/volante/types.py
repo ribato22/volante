@@ -113,6 +113,7 @@ class ToolUseBlock:
     name: str
     input: dict[str, Any]
     type: str = "tool_use"
+    native: Any = None  # as in CanonicalMessage, for what a provider attaches to one call
 
 
 @dataclass
@@ -129,8 +130,8 @@ ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock
 class CanonicalMessage:
     role: str  # "system" | "user" | "assistant" | "tool"
     content: list[ContentBlock]
-    # A model's turn as its provider sent it, for that same provider to get back unchanged.
-    # `content` has no block for some of it, such as Claude's encrypted thinking.
+    # What the provider wants back with a model's turn and `content` has no block for, such as
+    # its thinking. In the provider's own form: only the adapter that wrote it reads it.
     native: Any = None
 
 

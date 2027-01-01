@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from volante.agent import AgenticWorker
+from volante.cost import CostMeter
 from volante.providers.base import ProviderError
 from volante.providers.openai_compat import OpenAICompatProvider
 from volante.types import CanonicalRequest, ToolSpec, text
@@ -80,6 +82,75 @@ async def test_rejected_parameters_are_dropped_once_and_remembered(mode, wire_se
 
     await _call(provider, mode)
     assert len(server.bodies) == 4  # the second call is right the first time
+
+
+async def test_a_temperature_the_model_has_fixed_is_dropped(wire_server):
+    """Kimi K3 takes only 1, and its 400 names neither the parameter nor a code. Every call to
+    the default MOONSHOT model failed. https://platform.kimi.ai/docs/api/models-overview"""
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        if body.get("temperature", 1) != 1:
+            message = "invalid temperature: only 1 is allowed for this model"
+            return 400, {"error": {"message": message, "type": "invalid_request_error"}}
+        return _permissive(body)
+
+    server = wire_server(reply)
+    provider = _provider(server)
+    for _ in range(2):
+        await provider.complete(REQ)
+
+    assert ["temperature" in body for body in server.bodies] == [True, False, False]
+    assert server.bodies[-1]["max_tokens"] == REQ.max_tokens
+
+
+class _Tool:
+    name = "run_python"
+    spec = ToolSpec(name, "Run Python", {"type": "object"})
+
+    async def run(self, args: dict[str, Any]) -> str:
+        return "exit=0"
+
+
+@pytest.mark.parametrize("on_text", [None, lambda _delta: None], ids=["complete", "stream"])
+async def test_a_tool_loop_returns_the_thinking_that_led_to_the_call(on_text, wire_server):
+    """GLM asks for its reasoning. DeepSeek and Kimi reject the next request without it, and
+    Gemini 3 and 4 do so without the signature on the call.
+    https://docs.z.ai/guides/capabilities/thinking-mode
+    https://api-docs.deepseek.com/guides/thinking_mode
+    https://platform.kimi.ai/docs/guide/use-thinking-models
+    https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true"""
+    signature = {"google": {"thought_signature": "c2lnbmVk"}}
+    call = {"index": 0, "id": "call_1", "type": "function", "extra_content": signature}
+    call["function"] = {"name": "run_python", "arguments": '{"code": "1"}'}
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        if len(body["messages"]) > 1:
+            return _permissive(body)
+        base = {"id": "x", "created": 1, "model": "m", "object": "chat.completion"}
+        if not body.get("stream"):
+            message = {"role": "assistant", "content": "", "reasoning_content": "Run it first."}
+            message["tool_calls"] = [call]
+            choice = {"index": 0, "finish_reason": "tool_calls", "message": message}
+            return 200, {**base, "choices": [choice]}
+        deltas = [{"reasoning_content": "Run it "}, {"reasoning_content": "first."}]
+        deltas.append({"tool_calls": [call]})
+        ends = [None, None, "tool_calls"]
+        chunks = (
+            {**base, "choices": [{"index": 0, "finish_reason": end, "delta": delta}]}
+            for delta, end in zip(deltas, ends, strict=True)
+        )
+        return 200, "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+
+    server = wire_server(reply)
+    request = CanonicalRequest(messages=[text("user", "hi")], max_tokens=64)
+    result = await AgenticWorker({"m": _provider(server)}, CostMeter()).run(
+        request, "m", {"run_python": _Tool()}, on_text
+    )
+
+    assert result.final_text == "ok"
+    turn = server.bodies[1]["messages"][1]
+    assert turn["reasoning_content"] == "Run it first."
+    assert turn["tool_calls"][0]["extra_content"] == signature
 
 
 async def test_parallel_first_calls_all_recover(wire_server):
