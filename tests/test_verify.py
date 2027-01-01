@@ -289,3 +289,5 @@ def test_no_checks_at_all_says_why() -> None:
 
     assert not report.all_passed
     assert "states no worked example" in report.summary()
+    # A small model also writes none from a goal that does state one.
+    assert "or the model wrote no check" in report.summary()

@@ -553,6 +553,18 @@ def test_summary_json_does_not_drop_the_checks() -> None:
     }
 
 
+def test_a_verification_that_found_nothing_to_check_says_so() -> None:
+    """The call that should write the checks was paid for, and silence reads like a pass."""
+    from volante.verify import CheckReport
+
+    result = _result(estimated=False)
+    result.checks = CheckReport()
+
+    lines = cli._summary_lines(result, _card_registry())
+
+    assert any(line.startswith("checks: no checks derived") for line in lines)
+
+
 def test_usage_listing_marks_estimated_rows_and_totals(tmp_path: Path, monkeypatch, capsys) -> None:
     ledger = tmp_path / "usage.jsonl"
     ledger.write_text(

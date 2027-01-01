@@ -237,7 +237,7 @@ def _summary_lines(result: RunResult, registry: Registry) -> list[str]:
         # full-capability one.
         lines.append(f"notice: {result.capability_notice}")
     checks = getattr(result, "checks", None)
-    if checks is not None and checks.ran:
+    if checks is not None:
         lines.append(f"checks: {checks.summary()}")
         for src, why in checks.failed[:5]:
             # The check itself, not just a count: 45% of the ones that fail are wrong,

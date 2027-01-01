@@ -194,6 +194,15 @@ async def test_run_goal_exposes_the_checks_report() -> None:
     assert out["checks"]["summary"] == "3/4 derived checks passed"
 
 
+async def test_a_verification_that_found_nothing_to_check_says_so() -> None:
+    from volante.verify import CheckReport
+
+    res = _FakeResult()
+    res.checks = CheckReport()
+    s = format_result(await run_goal("g", runtime_factory=lambda: _FakeRuntime(res)))
+    assert "checks: no checks derived" in s
+
+
 async def test_run_goal_checks_is_null_when_verification_did_not_run() -> None:
     # "unverified" must be distinguishable from "missing field" on the wire.
     out = await run_goal("g", runtime_factory=lambda: _FakeRuntime(_FakeResult()))

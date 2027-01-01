@@ -546,7 +546,7 @@ function renderResult(ev) {
   }
   // Derived-check report (verify enabled): a report, not a verdict — ~45% of the
   // answers it flags are correct, so show the failing checks, not a badge.
-  if (ev.checks && ev.checks.ran) {
+  if (ev.checks) {
     r.appendChild(Object.assign(document.createElement("div"),
       { className: "note", textContent: "checks: " + ev.checks.summary }));
     (ev.checks.failed || []).slice(0, 5).forEach(function (f) {

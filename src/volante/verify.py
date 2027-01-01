@@ -125,7 +125,10 @@ class CheckReport:
         if self.error is not None:
             return f"checks could not run: {self.error}"
         if self.total == 0:
-            return "no checks derived — the goal states no worked example to check"
+            return (
+                "no checks derived — the goal states no worked example, "
+                "or the model wrote no check from it"
+            )
         if self.inconclusive:
             return (
                 f"only {self.total} check(s) could be grounded in the goal — not enough "

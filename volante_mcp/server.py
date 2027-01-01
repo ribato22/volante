@@ -212,7 +212,7 @@ def format_result(result: dict[str, Any]) -> str:
     # failing checks are named, not just counted — 45% of the failures are the CHECK
     # being wrong, and only the text lets the agent tell which kind this is.
     checks = result.get("checks")
-    if isinstance(checks, dict) and checks.get("ran"):
+    if isinstance(checks, dict):
         footer += f"\nchecks: {checks.get('summary') or 'see details'}"
         failures = checks.get("failed") or []
         for src, why in failures[:5]:

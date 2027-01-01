@@ -61,7 +61,8 @@ All notable changes to this project are documented here. The format is based on
   orchestrated run tries the next model instead of failing.
 - **`--verify` looks for a sandbox before it pays for the checks.** The first download of the
   sandbox image no longer counts against the time limit of the code it runs, and
-  `.runs/<id>/` is removed afterwards.
+  `.runs/<id>/` is removed afterwards. When there was nothing to check it says so, instead of
+  staying silent about a verification you asked for and paid for.
 - **Only a missing price is reported as one.** Every run on Ollama or Codex ended with a warning
   that the cost shown was not what you were charged, which was false. The warning now names only
   card-billed models that ran without a configured rate.
