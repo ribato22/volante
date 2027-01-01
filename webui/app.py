@@ -493,10 +493,28 @@ function allWorkers(state) {
   document.querySelectorAll("#workers .task").forEach((c) => { c.dataset.state = state; });
 }
 
+// What one call had streamed so far. Read it before the result panel is cleared.
+function liveText() {
+  return $("live") ? $("live").textContent : "";
+}
+
+function appendText(r, final, partial) {
+  if (!final && !partial) return;
+  if (!final) {
+    r.appendChild(Object.assign(document.createElement("div"),
+      { className: "note", textContent: "Unfinished text from this run, not a complete answer:" }));
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "final";
+  const pre = document.createElement("pre");
+  pre.textContent = final || partial;
+  wrap.appendChild(pre);
+  r.appendChild(wrap);
+}
+
 function renderResult(ev) {
   const r = $("result");
-  // One call that failed part way: keep the text the reader was already reading.
-  const partial = !ev.final && $("live") ? $("live").textContent : "";
+  const partial = ev.partial_text || liveText();
   r.textContent = "";
   const head = document.createElement("div");
   head.className = "r-head";
@@ -570,18 +588,7 @@ function renderResult(ev) {
     });
     r.appendChild(routes);
   }
-  if (partial) {
-    r.appendChild(Object.assign(document.createElement("div"),
-      { className: "note", textContent: "Unfinished text from this run, not a complete answer:" }));
-  }
-  if (ev.final || partial) {
-    const wrap = document.createElement("div");
-    wrap.className = "final";
-    const pre = document.createElement("pre");
-    pre.textContent = ev.final || partial;
-    wrap.appendChild(pre);
-    r.appendChild(wrap);
-  }
+  appendText(r, ev.final, partial);
 }
 
 function onEvent(ev) {
@@ -619,6 +626,7 @@ function onEvent(ev) {
     setPhase(active, "failed");
     setPhase("result", "failed");
     const r = $("result");
+    const partial = liveText();
     r.textContent = "";
     const head = document.createElement("div");
     head.className = "r-head";
@@ -629,6 +637,7 @@ function onEvent(ev) {
     head.appendChild(badge);
     r.appendChild(head);
     r.appendChild(Object.assign(document.createElement("div"), { className: "note", textContent: ev.message }));
+    appendText(r, "", partial);
     setStatus("failed", "Failed");
     setBusy(false);
   }

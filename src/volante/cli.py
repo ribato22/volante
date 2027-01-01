@@ -273,6 +273,7 @@ def _summary_json(result: RunResult, registry: Registry) -> str:
         {
             "status": result.status,
             "final": result.final,
+            "partial_text": result.partial_text,
             "failed_task": result.failed_task,
             "billed_usd": result.billed_usd,
             "credit_usd": result.credit_usd,
@@ -705,10 +706,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(_summary_json(result, registry))
         else:
-            if result.final and result.final != "".join(collected):
+            if result.final and str(result.final).strip() != "".join(collected).strip():
                 print("\n\nFINAL:\n" + str(result.final).strip())
             elif collected:
                 print("\n")  # the answer, or what there was of it, is already on screen
+            elif result.partial_text:
+                print("UNFINISHED, not a complete answer:\n" + result.partial_text.strip())
             for line in _summary_lines(result, registry):
                 print(line)
     except KeyboardInterrupt:

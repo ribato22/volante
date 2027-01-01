@@ -121,3 +121,21 @@ async def test_result_event_carries_checks_or_none() -> None:
     events = [ev async for ev in stream_events(make(), "demo goal")]
     result = next(e for e in events if e["type"] == "result")
     assert result["checks"] is None
+
+
+@pytest.mark.asyncio
+async def test_result_event_carries_the_text_of_an_unfinished_answer() -> None:
+    """The page could only show what had streamed: every model's attempt, run together."""
+    from volante.types import RunResult
+
+    class _CutOff:
+        async def aanswer(self, goal, on_text=None):
+            return RunResult(
+                status="failed",
+                final=None,
+                partial_artifacts={"direct": "half an ans"},
+                failed_task="direct",
+            )
+
+    (result,) = [ev async for ev in stream_events(_CutOff(), "g")]
+    assert result["partial_text"] == "half an ans"

@@ -6,6 +6,8 @@ import pytest
 from volante_mcp import server as server_mod
 from volante_mcp.server import _default_runtime_factory, format_result, run_goal
 
+from volante.types import RunResult
+
 
 class _FakeResult:
     def __init__(self, **kw):
@@ -144,6 +146,22 @@ def test_format_result_failure_notes_failed_task() -> None:
     assert "failed" in s.lower()
     assert "research" in s
     assert "provider unavailable" in s
+
+
+async def test_an_unfinished_answer_reaches_the_calling_agent() -> None:
+    """It was paid for, and the agent sees nothing but this string."""
+    res = RunResult(
+        status="failed",
+        final=None,
+        partial_artifacts={"direct": "half an ans"},
+        failed_task="direct",
+        error_message="IncompleteOutputError: stopped at max_tokens",
+    )
+
+    s = format_result(await run_goal("x", runtime_factory=lambda: _FakeRuntime(res)))
+
+    assert "stopped at max_tokens" in s
+    assert "not a complete answer:\n\nhalf an ans\n" in s
 
 
 async def test_run_goal_verify_flag_wires_the_runtime_detector() -> None:

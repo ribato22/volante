@@ -20,6 +20,8 @@ from volante.tools.sandbox import (
 # is that there IS a bound. Module-level so a test can shrink it.
 _KILL_CLIENT_TIMEOUT_S = 5.0
 
+# `docker image inspect` only asks the local daemon.
+_LOOKUP_TIMEOUT_S = 10.0
 # The image is about 45 MB, downloaded once per computer.
 _PULL_TIMEOUT_S = 600.0
 # Images this process has seen here, so looking one up costs a single docker call.
@@ -99,8 +101,8 @@ class DockerSandbox:
             "_snippet.py",
         ]
 
-    async def _docker(self, *args: str, timeout_s: float) -> bool:
-        """Run an auxiliary ``docker`` command; True if it finished in time and worked."""
+    async def _docker(self, *args: str, timeout_s: float) -> int | None:
+        """Exit status of an auxiliary ``docker`` command, None if it did not finish."""
         try:
             client = await _spawn(
                 "docker",
@@ -109,9 +111,9 @@ class DockerSandbox:
                 stderr=asyncio.subprocess.DEVNULL,
             )
         except OSError:
-            return False
+            return None
         try:
-            return await asyncio.wait_for(client.wait(), timeout=timeout_s) == 0
+            return await asyncio.wait_for(client.wait(), timeout=timeout_s)
         except BaseException as exc:
             # An unresponsive daemon leaves this client sitting there. Waiting on it
             # without a deadline put every termination path -- timeout, output limit,
@@ -122,7 +124,7 @@ class DockerSandbox:
             with contextlib.suppress(ProcessLookupError, OSError):
                 client.kill()
             if isinstance(exc, TimeoutError):
-                return False
+                return None
             raise
 
     async def _kill(self, name: str) -> None:
@@ -132,9 +134,12 @@ class DockerSandbox:
         """Download a missing image first: the time limit belongs to the code being run."""
         if self.image in _LOCAL_IMAGES:
             return
-        if not await self._docker("image", "inspect", self.image, timeout_s=10.0):
+        found = await self._docker("image", "inspect", self.image, timeout_s=_LOOKUP_TIMEOUT_S)
+        if found is None:
+            return  # Docker is not answering, so a download would only make it a longer wait
+        if found != 0:
             print(f"volante: downloading {self.image} for the sandbox, once", file=sys.stderr)
-            if not await self._docker("pull", self.image, timeout_s=_PULL_TIMEOUT_S):
+            if await self._docker("pull", self.image, timeout_s=_PULL_TIMEOUT_S) != 0:
                 return  # `docker run` fails next, and says why
         _LOCAL_IMAGES.add(self.image)
 

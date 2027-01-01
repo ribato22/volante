@@ -274,7 +274,8 @@ class CodexAdapter:
         item = evt.get("item") or {}
         if item.get("type") != "agent_message":
             return None
-        return item.get("text") or None
+        message = item.get("text")
+        return f"{message}\n" if message else None  # whole messages, which `parse` joins by line
 
     def classify_error(self, result: CliRunResult) -> ProviderError:
         """Turn a failing run into an error Runtime can act on, saying WHY.

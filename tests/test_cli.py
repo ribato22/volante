@@ -16,6 +16,8 @@ from volante import __version__
 from volante.bootstrap import make_direct_runtime_factory
 from volante.cost import CostMeter
 from volante.providers.base import ProviderError
+from volante.providers.cli_agent import CliAgentProvider, CliRunResult
+from volante.providers.codex import CodexAdapter
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
 from volante.runtime import Runtime
@@ -759,6 +761,49 @@ def test_the_summary_of_a_failed_stream_starts_on_its_own_line(monkeypatch, caps
     assert cli.main(["do it"]) == 1
 
     assert capsys.readouterr().out.startswith("half an ans\n\nstatus: failed")
+
+
+def test_an_unfinished_answer_is_shown_when_it_was_not_streamed(monkeypatch, capsys) -> None:
+    """It was paid for. Streamed, it is on screen; otherwise this is the only way to it."""
+    spy = _inventory(monkeypatch, _tiered("m", 3))["m"]
+    spy.text, spy.stop_reason = "half an ans", "max_tokens"
+
+    assert cli.main(["--no-stream", "do it"]) == 1
+    shown = capsys.readouterr().out
+    assert cli.main(["--json", "do it"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+
+    assert "UNFINISHED, not a complete answer:\nhalf an ans\nstatus: failed" in shown
+    assert (payload["final"], payload["partial_text"]) == (None, "half an ans")
+
+
+def test_a_codex_answer_in_two_messages_is_printed_once(monkeypatch, capsys) -> None:
+    """Codex sends whole messages, and its adapter joins them with a line break."""
+    said = [
+        {"type": "item.completed", "item": {"type": "agent_message", "text": text}}
+        for text in ("Let me think.", "The answer is 4.")
+    ]
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    lines = [json.dumps(event) for event in (*said, {"type": "turn.completed", "usage": usage})]
+
+    async def runner(argv, *, stdin, env, timeout, on_line=None):
+        for line in lines:
+            on_line(line)
+        return CliRunResult("\n".join(lines), "", 0)
+
+    codex = CliAgentProvider(CodexAdapter(), model="", runner=runner)
+    model = _tiered("codex/default", 3)
+    monkeypatch.setattr(
+        cli,
+        "build_providers_from_env",
+        lambda **_: (Registry([model]), {model.id: codex}, model.id),
+    )
+
+    assert cli.main(["2 + 2"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("Let me think.\nThe answer is 4.\n")
+    assert out.count("The answer is 4.") == 1
 
 
 def test_prefer_cheap_is_reported_as_cheap(monkeypatch, capsys) -> None:

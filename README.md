@@ -362,7 +362,8 @@ synthesis instead. Flags (`volante --help`):
 
 Exit codes: `0` success, `1` run failure, `2` config error (no provider configured, or no model you
 allowed can take the goal), `130` Ctrl-C (prints whatever partial output had streamed so far — never
-a raw traceback).
+a raw traceback). When every answer was cut off, the run fails and still gives you the unfinished
+text, marked as such; `--json` and the library have it as `partial_text`.
 
 The summary reports `billed_usd` (real cash spent) vs. `credit_usd` (subscription/plan
 API-equivalent value, not cash), physical `subscription_calls`, and a per-task route trace. JSON

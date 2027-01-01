@@ -20,8 +20,12 @@ All notable changes to this project are documented here. The format is based on
   default one-call path does not have, so they were ignored there. Now only the models you name
   are used, for failover and `--verify` as well. When none of them can take the goal, Volante
   says why and exits with code 2 before it sends anything.
-- **A streamed answer is printed once.** The CLI used to repeat it under `FINAL:`. A script that
-  looks for that line needs `--no-stream`, or better `--json`.
+- **One call sends your goal once, and whole.** It went out twice, and each copy could fill only
+  half of the model's context, so a long goal lost its middle without a word. A model too small
+  for the goal is now skipped. When none is large enough, Volante says so and sends nothing.
+- **A streamed answer is printed once.** The CLI used to repeat it under `FINAL:`. That heading
+  now appears only when more than the answer was streamed, as in an orchestrated run. A script
+  that looks for it needs `--no-stream`, or better `--json`.
 - **`VOLANTE_MAX_SUBSCRIPTION_CALLS` covers one-call runs**, and the call that writes the
   `--verify` checks counts toward it.
 - **The Claude Code plugin no longer ships the `orchestrate` skill.** It told agents to split
@@ -43,12 +47,14 @@ All notable changes to this project are documented here. The format is based on
     which it has no network. Checked with `claude`, not yet with `codex`.
   - Stopping a subscription CLI also stops the processes it started.
 - **A cut-off answer no longer ends the run.** It raised an error after the call had been
-  billed, and the usage ledger never heard of it. Now the next ranked model is asked, every call
-  is recorded, and a run where nobody finishes still returns the text it got.
-- **A Claude answer may take longer than two minutes** through MCP, `--json`, `--no-stream` and
-  the library. Those asked for an unstreamed reply, which is silent until it is finished, and the
-  120-second limit on silence cut it off. Every Claude call now streams between Volante and
-  Anthropic, so a proxy behind `ANTHROPIC_BASE_URL` has to support streaming.
+  billed, and the usage ledger never heard of it. Now the next ranked model is asked and every
+  call is recorded. When no model finishes, you still get the text of the best-ranked one that
+  was cut off, marked as unfinished: `partial_text` in `--json` and on `RunResult`.
+- **A one-call Claude answer may take longer than two minutes** through MCP, `--json` and
+  `--no-stream`. Those asked for an unstreamed reply, which is silent until it is finished, and
+  the 120-second limit on silence cut it off. Every Claude call now streams between Volante and
+  Anthropic, so a proxy behind `ANTHROPIC_BASE_URL` has to support streaming. Orchestrated runs
+  keep their own time limits.
 - **An overload or a dropped connection in the middle of an answer counts as an outage.** An
   orchestrated run tries the next model instead of failing.
 - **`--verify` looks for a sandbox before it pays for the checks.** The first download of the
@@ -59,7 +65,10 @@ All notable changes to this project are documented here. The format is based on
   card-billed models that ran without a configured rate.
 - **`--json` explains the routing of a one-call run**: every candidate with its score or the
   reason it was rejected. `--prefer` is reported as you set it, not always as `quality`.
-- **The Web UI keeps the text it had streamed when a run fails.**
+- **A run that finds every model in its cooldown after repeated failures says so.** It reported
+  "no configured model could answer", as if the setup were wrong.
+- **The Web UI keeps the text it had streamed** when a run fails or the connection drops.
+- **Codex answers made of several messages keep the line breaks between them** while they stream.
 
 ### Security
 - **On Windows the CLI and the MCP server no longer start a program found in the current

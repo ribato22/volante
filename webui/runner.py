@@ -50,7 +50,7 @@ async def stream_events(
         {"type": "stage",  "stage": "workers" | "synthesis"}  # phase boundary crossed
         {"type": "phase",  "text": <delta>}              # the answer, or planning + synthesis
         {"type": "worker", "task": <id>, "text": <delta>} # a parallel worker's delta
-        {"type": "result", "status", "final", "failed_task",
+        {"type": "result", "status", "final", "partial_text", "failed_task",
                             "error_code", "error_message", "cost_usd", "billed_usd",
                             "credit_usd", "cost_estimated", "capability_notice", "duration_ms",
                             "subscription_calls", "routing_decisions", "checks"}
@@ -97,6 +97,7 @@ async def stream_events(
                     "type": "result",
                     "status": res.status,
                     "final": res.final,
+                    "partial_text": getattr(res, "partial_text", None),
                     "failed_task": res.failed_task,
                     "error_code": getattr(res, "error_code", None),
                     "error_message": getattr(res, "error_message", None),

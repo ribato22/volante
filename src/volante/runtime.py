@@ -1224,6 +1224,9 @@ class Runtime:
 
         ``model_ids`` restricts the run, failover included, to those models. Raises
         ``NoEligibleModelError``, before any call, when none of them can take the goal.
+
+        A call may last as long as this Runtime's ``call_timeout``: 120 seconds, or as long
+        as the provider allows when ``make_direct_runtime_factory`` built it.
         """
         self._start_run()
 

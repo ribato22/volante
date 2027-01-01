@@ -139,6 +139,7 @@ async def run_goal(
     result = {
         "status": res.status,
         "final": res.final,
+        "partial_text": getattr(res, "partial_text", None),
         "failed_task": res.failed_task,
         "error_code": getattr(res, "error_code", None),
         "error_message": getattr(res, "error_message", None),
@@ -223,6 +224,8 @@ def format_result(result: dict[str, Any]) -> str:
         head = f"Volante run {status}" + (f" (failed task: {failed})" if failed else "")
         error = result.get("error_message")
         body = final or error or "(no output produced)"
+        if result.get("partial_text"):
+            body += f"\n\nUnfinished text, not a complete answer:\n\n{result['partial_text']}"
         return f"{head}\n\n{body}\n\n---\n{footer}"
     return f"{final}\n\n---\n{footer}"
 
@@ -252,8 +255,9 @@ def build_server(runtime_factory: Callable[[], Any] | None = None) -> Any:
         `orchestrate` (default false) plans a task DAG, routes each sub-task, runs them
         one-shot or in an agentic tool loop, and synthesizes one answer. Set it to true
         when the goal needs Volante to run code, read a file or fetch a URL, which one call
-        cannot do. Otherwise leave it off: across 72 paired runs it cost 8.8x as much and
-        was not measurably better.
+        cannot do. Each of those needs setup on this server: Docker for code,
+        VOLANTE_READ_ROOT for files, VOLANTE_FETCH_ALLOWLIST for URLs. Otherwise leave it
+        off: across 72 paired runs it cost 8.8x as much and was not measurably better.
 
         `prefer` sets the routing objective and defaults to "quality":
           - "quality"             best predicted fit, price only breaks ties

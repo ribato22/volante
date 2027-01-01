@@ -256,3 +256,8 @@ class RunResult:
     # caller with no terminal — an IDE MCP client, the Web UI — can tell a full-capability
     # answer from a degraded one instead of silently receiving unexecuted code.
     capability_notice: str | None = None
+
+    @property
+    def partial_text(self) -> str | None:
+        """What a failed one-call run wrote before it stopped. Paid for, not complete."""
+        return None if self.status == "success" else self.partial_artifacts.get("direct")

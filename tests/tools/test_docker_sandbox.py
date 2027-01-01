@@ -304,6 +304,18 @@ async def test_a_failed_download_is_reported_by_docker_run_and_retried(
     assert seen == ["image", "pull", "run"] * 2
 
 
+async def test_docker_that_does_not_answer_is_not_asked_to_download(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A stuck daemon says nothing about the image, and a download may take ten minutes."""
+    monkeypatch.setattr(ds, "_LOOKUP_TIMEOUT_S", 0.05)
+    seen = _docker_client(monkeypatch, image=lambda: _SlowProc(delay=30.0))
+
+    await DockerSandbox(tmp_path).run("print('x')")
+
+    assert seen == ["image", "run"]
+
+
 async def test_cancelling_during_the_download_ends_the_client(tmp_path: Path, monkeypatch) -> None:
     pull = _SlowProc(delay=30.0)
     seen = _docker_client(monkeypatch, image=lambda: _FakeProc(rc=1), pull=lambda: pull)

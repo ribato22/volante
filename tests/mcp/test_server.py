@@ -41,7 +41,12 @@ async def test_tool_schema_says_when_to_orchestrate() -> None:
     tool = next(t for t in await build_server().list_tools() if t.name == "volante_run")
 
     assert tool.inputSchema["properties"]["orchestrate"]["default"] is False
-    assert "run code, read a file or fetch a URL" in " ".join(tool.description.split())
+    description = " ".join(tool.description.split())
+    assert "run code, read a file or fetch a URL" in description
+    # Each of those is off until the server's owner allows it, and the agent pays for the
+    # run either way.
+    for switch in ("Docker", "VOLANTE_READ_ROOT", "VOLANTE_FETCH_ALLOWLIST"):
+        assert switch in description
 
 
 def test_published_schema_names_the_legal_objectives() -> None:

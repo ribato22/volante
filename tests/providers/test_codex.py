@@ -250,9 +250,12 @@ def test_parse_ignores_total_cost_usd_field_cost_stays_none() -> None:
     assert resp.cost_usd is None
 
 
-def test_parse_delta_returns_text_for_item_completed_agent_message() -> None:
+def test_parse_delta_ends_each_message_so_the_next_one_starts_a_line() -> None:
+    """Codex sends whole messages, not fragments. Without the line break two of them ran
+    together on screen, and the CLI took the finished answer for a different text and
+    printed it a second time."""
     line = _item_completed("chunk-1")
-    assert CodexAdapter().parse_delta(line) == "chunk-1"
+    assert CodexAdapter().parse_delta(line) == "chunk-1\n"
 
 
 def test_parse_delta_none_for_lifecycle_other_item_types_and_garbage() -> None:
@@ -603,7 +606,7 @@ def test_parse_delta_on_real_live_fixture_only_yields_item_completed_agent_messa
     fixture = (_FIXTURES / "codex_result.2026-07-23-live.jsonl").read_text()
     a = CodexAdapter()
     deltas = [a.parse_delta(line) for line in fixture.splitlines() if line.strip()]
-    assert deltas == [None, None, "4", None]
+    assert deltas == [None, None, "4\n", None]
 
 
 async def test_stream_forwards_item_completed_agent_message_delta() -> None:
@@ -615,7 +618,7 @@ async def test_stream_forwards_item_completed_agent_message_delta() -> None:
     resp = await provider.stream(_req(), chunks.append)
     # only the item.completed/agent_message line yields a delta; lifecycle lines
     # (thread.started/turn.started/turn.completed) yield None
-    assert chunks == ["Hello from Codex"]
+    assert chunks == ["Hello from Codex\n"]
     assert "Hello from Codex" in resp.content[0].text
 
 
