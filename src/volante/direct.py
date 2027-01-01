@@ -26,7 +26,6 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 
-from volante.blackboard import Blackboard
 from volante.breaker import BREAKER, note_failure, note_success
 from volante.cost import CostMeter
 from volante.projector import Projector
@@ -39,8 +38,8 @@ from volante.providers.base import (
     fallback_reason,
 )
 from volante.registry import Registry
-from volante.router import Router
-from volante.types import RunResult, Task, TextBlock, validate_goal
+from volante.router import NoEligibleModelError, Router
+from volante.types import InvalidGoalError, RunResult, Task, TextBlock, validate_goal
 
 # The goal becomes one task so the router sees what it always sees. `medium` rather
 # than a guess: the planner's own difficulty labels were measured and carry no signal
@@ -89,7 +88,8 @@ async def answer_directly(
     surface uses, counts and caps subscription calls with it.
 
     ``model_ids`` (optional) restricts the run, failover included, to those models.
-    Raises ``NoEligibleModelError`` before any call when no allowed model can take the goal.
+    Raises ``NoEligibleModelError`` before any call when no allowed model can take the goal,
+    one that is too long for every model's context included.
     """
     validate_goal(goal)
     started = time.perf_counter()
@@ -113,6 +113,13 @@ async def answer_directly(
     for model_id in decision.ranked_model_ids:
         if model_id not in providers:
             continue
+        try:
+            req = projector.project_goal(goal, model_id)
+        except InvalidGoalError as exc:
+            trace["fallback_events"].append(
+                {"model_id": model_id, "reason": "context_unavailable", "message": str(exc)}
+            )
+            continue
         # Circuit-breaker gate: a model in a known outage is not probed again,
         # and the fallback trace explains why the next-ranked model answered.
         if BREAKER.is_open(model_id):
@@ -128,7 +135,6 @@ async def answer_directly(
                 }
             )
             continue
-        req = projector.project(task, model_id, Blackboard(goal, [task]))
         req.run_id = run_id
         req.task_id = task.id
         try:
@@ -188,6 +194,18 @@ async def answer_directly(
             cost_estimated=cost_meter.has_estimated(),
         )
 
+    skipped = {event["model_id"]: event["message"] for event in trace["fallback_events"]}
+    if last_error is not None:
+        error_code = fallback_reason(last_error) or "provider_error"
+        error_message = f"{type(last_error).__name__}: {last_error}"
+    elif any(event["reason"] == "circuit_open" for event in trace["fallback_events"]):
+        error_code = "circuit_open"
+        error_message = "; ".join(f"{model_id}: {why}" for model_id, why in skipped.items())
+    elif skipped:
+        raise NoEligibleModelError(task, {model_id: (why,) for model_id, why in skipped.items()})
+    else:
+        error_code, error_message = "provider_error", "no configured model could answer"
+
     billed, credit = cost_meter.costs_usd(registry)
     return RunResult(
         status="failed",
@@ -199,10 +217,8 @@ async def answer_directly(
         duration_ms=int((time.perf_counter() - started) * 1000),
         billed_usd=billed,
         credit_usd=credit,
-        error_code=(last_error and fallback_reason(last_error)) or "provider_error",
-        error_message=f"{type(last_error).__name__}: {last_error}"
-        if last_error
-        else "no configured model could answer",
+        error_code=error_code,
+        error_message=error_message,
         routing_decisions={"__direct__": trace},
         cost_estimated=cost_meter.has_estimated(),
     )

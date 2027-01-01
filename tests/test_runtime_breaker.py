@@ -106,6 +106,9 @@ class _Projector:
             context_window=1_024,
         )
 
+    def project_goal(self, goal: str, model_id: str) -> CanonicalRequest:
+        return CanonicalRequest(messages=[], max_tokens=64, context_window=1_024)
+
 
 class _Synthesis:
     async def synthesize(self, goal: str, bb: object, on_text=None) -> str:
@@ -239,6 +242,23 @@ async def test_direct_path_skips_open_model(tmp_path: Path) -> None:
     events = third.routing_decisions["__direct__"]["fallback_events"]
     assert [e["reason"] for e in events] == ["circuit_open"]
     assert "consecutive failures" in events[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_direct_path_says_so_when_every_model_is_cooling_down() -> None:
+    """An MCP server lives for days. "No configured model could answer" sent its user
+    looking for a mistake in the configuration."""
+    dead = _Provider("d", [TimeoutError("down")])
+    registry = Registry([_model("d")])
+    args = ("goal", Router(registry), _Projector(), {"d": dead}, registry, CostMeter())
+    for _ in range(2):
+        await answer_directly(*args)
+
+    result = await answer_directly(*args)
+
+    assert dead.calls == 2
+    assert result.error_code == "circuit_open"
+    assert "d: 2 consecutive failures" in result.error_message
 
 
 @pytest.mark.asyncio

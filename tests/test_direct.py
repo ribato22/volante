@@ -22,7 +22,7 @@ from volante.direct import answer_directly
 from volante.projector import Projector
 from volante.providers.base import ProviderError
 from volante.registry import Registry
-from volante.router import Router
+from volante.router import NoEligibleModelError, Router
 from volante.runtime import Runtime
 from volante.tools.sandbox import ExecResult
 from volante.types import (
@@ -76,10 +76,15 @@ class _Provider:
         )
 
 
-async def _run(providers: dict[str, _Provider], models: list[ModelInfo], **kwargs):
+async def _run(
+    providers: dict[str, _Provider],
+    models: list[ModelInfo],
+    goal: str = "write a slug function",
+    **kwargs,
+):
     registry = Registry(models)
     return await answer_directly(
-        "write a slug function",
+        goal,
         Router(registry),
         Projector(registry),
         providers,  # type: ignore[arg-type]
@@ -97,6 +102,41 @@ async def test_one_model_call_and_the_answer_comes_back() -> None:
     assert result.status == "success"
     assert p.calls == 1, "a direct answer is ONE call; more means the path leaked"
     assert "def slug" in result.final
+
+
+async def test_the_model_gets_the_whole_goal_once() -> None:
+    small = replace(_model("m"), context_window=4096, max_output_tokens=1024)
+    p = _Provider("m", "answer")
+    goal = "a" * 4000 + "KEEP THE MIDDLE" + "b" * 4000
+
+    await _run({"m": p}, [small], goal)
+
+    sent = [message.content[0].text for message in p.last.messages]
+    assert sent[-1] == goal
+    assert sum(text.count("KEEP THE MIDDLE") for text in sent) == 1
+
+
+async def test_a_goal_no_model_can_hold_is_refused_before_any_call() -> None:
+    """With its middle cut out it would be answered as confidently as any other goal."""
+    p = _Provider("m", "answer")
+
+    with pytest.raises(NoEligibleModelError, match="m: goal does not fit.*40000 characters"):
+        await _run({"m": p}, [_model("m")], "x" * 40_000)
+
+    assert p.calls == 0
+
+
+async def test_a_model_too_small_for_the_goal_is_skipped_not_fed_a_part_of_it() -> None:
+    down, small = _Provider("large", ProviderError("down", retryable=True)), _Provider("small", "x")
+    models = [replace(_model("large", 1), context_window=64_000), _model("small", 4)]
+
+    result = await _run({"large": down, "small": small}, models, "x" * 40_000)
+
+    assert small.calls == 0
+    events = result.routing_decisions["__direct__"]["fallback_events"]
+    assert [event["reason"] for event in events] == ["provider_unavailable", "context_unavailable"]
+    assert result.error_code == "provider_unavailable", "report the model that was asked"
+    assert "down" in result.error_message
 
 
 async def test_the_router_still_chooses_and_the_choice_is_recorded() -> None:

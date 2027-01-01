@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from volante.blackboard import Blackboard
 from volante.registry import Registry
-from volante.types import CanonicalRequest, Task, text
+from volante.types import CanonicalRequest, InvalidGoalError, Task, text
 
 _BUDGET_MARGIN = 0.85
 _CHARS_PER_TOKEN = 4
@@ -15,6 +15,23 @@ _CHARS_PER_TOKEN = 4
 # the providers' 120 s timeout or Runtime's 180 s synthesis deadline. Filling 8192 does, from
 # about 70 tokens a second.
 PHASE_MAX_OUTPUT_TOKENS = 8_192
+
+# The completeness sentence is not padding, and it is not advice about how to
+# think. Measured on a six-file change: without it a worker emits the table it
+# edited and silently drops every function below — `parse.py` with no `parse`,
+# `render.py` with no `table` — and the run scores 0.00 while reading as a
+# finished answer. The same single sentence added to a plain one-shot prompt
+# took two such goals from 0.03 and 0.00 to 1.00 and 0.84, and function losses
+# from 5-13 to zero across twelve runs.
+#
+# Conditional on purpose: a task producing prose has no "existing file" and the
+# sentence binds nothing.
+_WHOLE_FILES = (
+    "If your task changes a file that already exists, give that file's COMPLETE "
+    "contents — every function and constant it has now, including the ones you "
+    "did not touch. A file reduced to the part you changed is not a shorter "
+    "answer, it is a broken file. "
+)
 
 
 def model_input_token_budget(context_window: int, max_output_tokens: int) -> int:
@@ -65,26 +82,34 @@ class Projector:
     def __init__(self, registry: Registry) -> None:
         self.registry = registry
 
+    def project_goal(self, goal: str, model_id: str) -> CanonicalRequest:
+        """The prompt of a one-call run: the goal, once and whole.
+
+        Raises ``InvalidGoalError`` when the model cannot hold it. An answer to a goal
+        with its middle cut out reads like any other answer.
+        """
+        model = self.registry.get(model_id)
+        system = f"{_WHOLE_FILES}Respond in the same language as the task."
+        max_tokens = min(model.max_output_tokens, max(1, model.context_window // 2))
+        room = model_input_char_budget(model.context_window, max_tokens) - len(system) - 2
+        if len(goal) > room:
+            raise InvalidGoalError(
+                f"goal does not fit a {model.context_window}-token context: "
+                f"{len(goal)} characters supplied, {max(room, 0)} available"
+            )
+        return CanonicalRequest(
+            messages=[text("system", system), text("user", goal)],
+            max_tokens=max_tokens,
+            context_window=model.context_window,
+        )
+
     def project(self, task: Task, model_id: str, bb: Blackboard) -> CanonicalRequest:
         model = self.registry.get(model_id)
 
-        # The completeness sentence is not padding, and it is not advice about how to
-        # think. Measured on a six-file change: without it a worker emits the table it
-        # edited and silently drops every function below — `parse.py` with no `parse`,
-        # `render.py` with no `table` — and the run scores 0.00 while reading as a
-        # finished answer. The same single sentence added to a plain one-shot prompt
-        # took two such goals from 0.03 and 0.00 to 1.00 and 0.84, and function losses
-        # from 5-13 to zero across twelve runs.
-        #
-        # Conditional on purpose: a task producing prose has no "existing file" and the
-        # sentence binds nothing.
         system_prefix = (
             "You are a specialized worker in an AI orchestration engine. "
             "Execute the assigned task using only the provided context. "
-            "If your task changes a file that already exists, give that file's COMPLETE "
-            "contents — every function and constant it has now, including the ones you "
-            "did not touch. A file reduced to the part you changed is not a shorter "
-            "answer, it is a broken file. "
+            f"{_WHOLE_FILES}"
             "Respond in the same language as the overall goal. "
             "Overall goal: "
         )

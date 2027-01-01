@@ -168,3 +168,17 @@ def test_shared_input_budget_caps_output_reserve_before_applying_margin() -> Non
     assert model_input_char_budget(1_000, 700) == 1_700
     assert req.max_tokens == 500
     assert sum(len(block.text) for message in req.messages for block in message.content) <= 1_700
+
+
+def test_a_one_call_goal_is_sent_once_and_whole() -> None:
+    """Sent as both the goal and the task, each copy got half the room, and a goal that
+    fits this model once reached it with the middle cut out."""
+    model = _model(context_window=4_096, max_output_tokens=1_024)
+    goal = "a" * 4_000 + "KEEP THE MIDDLE" + "b" * 4_000
+
+    req = Projector(Registry([model])).project_goal(goal, model.id)
+
+    system, user = (message.content[0].text for message in req.messages)
+    assert user == goal
+    assert "KEEP THE MIDDLE" not in system
+    assert "COMPLETE contents" in system
