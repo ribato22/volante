@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from volante.cost import CostMeter
-from volante.projector import model_input_char_budget
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS, model_input_char_budget
 from volante.providers.base import (
     IncompleteOutputError,
     LLMProvider,
@@ -80,7 +80,6 @@ _MAX_PLAN_ATTEMPTS = 3
 # this is a backstop against a runaway array, not an opinion about decomposition.
 _MAX_PLAN_TASKS = 32
 _DEFAULT_CONTEXT_WINDOW = 32_768
-_DEFAULT_MAX_OUTPUT_TOKENS = 2_048
 
 
 def _truncation_correction() -> str:
@@ -128,7 +127,7 @@ class Supervisor:
         self._used = False
         self._before_call: Callable[[str], None] | None = None
         self._context_window = _DEFAULT_CONTEXT_WINDOW
-        self._max_output_tokens = _DEFAULT_MAX_OUTPUT_TOKENS
+        self._max_output_tokens = PHASE_MAX_OUTPUT_TOKENS
         self._available_tools = {"run_python"}
 
     def set_call_gate(self, before_call: Callable[[str], None] | None) -> None:
@@ -285,7 +284,7 @@ class Supervisor:
         )
         output_tokens = min(
             self._max_output_tokens,
-            _DEFAULT_MAX_OUTPUT_TOKENS,
+            PHASE_MAX_OUTPUT_TOKENS,
             max(1, self._context_window // 2),
         )
         char_budget = model_input_char_budget(self._context_window, output_tokens)

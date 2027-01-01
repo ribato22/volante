@@ -8,6 +8,8 @@ not import is reported as a FAILURE and not as "nothing failed".
 
 from __future__ import annotations
 
+import pytest
+
 from volante.verify import (
     CheckReport,
     build_program,
@@ -94,7 +96,7 @@ def test_the_program_runs_the_answer_before_its_checks() -> None:
 # --- wired into a real Runtime ----------------------------------------------- #
 
 
-async def _run(goal: str, answer: str, *, verify: bool, sandbox=None):
+async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(8000, 1000)):
     """Drive a Runtime whose worker and synthesis both return `answer`."""
     from volante.cost import CostMeter
     from volante.registry import Registry
@@ -119,11 +121,14 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None):
 
         def __init__(self):
             self.calls = 0
+            self.verify_budget = None
 
         async def complete(self, req):
             from volante.types import CanonicalResponse, TextBlock, Usage
 
             self.calls += 1
+            if req.task_id == "__verify__":
+                self.verify_budget = req.max_tokens
             # The verification pass asks for checks, not for another answer.
             body = "```python\nassert f() == 1\n```" if req.task_id == "__verify__" else answer
             return CanonicalResponse(
@@ -153,8 +158,8 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None):
                 id="m",
                 provider="fake",
                 strengths={"coding"},
-                context_window=8000,
-                max_output_tokens=1000,
+                context_window=limits[0],
+                max_output_tokens=limits[1],
                 supports_tools=False,
                 cost_per_1k_in=0.0,
                 cost_per_1k_out=0.0,
@@ -181,6 +186,19 @@ async def test_verification_is_off_unless_asked_for() -> None:
 
     assert result.status == "success"
     assert result.checks is None
+
+
+@pytest.mark.parametrize(
+    ("limits", "expected"),
+    [((1_000_000, 128_000), 8_192), ((4_096, 512), 512)],
+    ids=["room to think", "never more than the model can write"],
+)
+async def test_the_checks_are_derived_within_a_usable_budget(limits, expected) -> None:
+    """At 900 tokens a model that thinks first runs out before its first assertion, and
+    the run reports "not enough evidence" for a call that was paid for."""
+    _, provider = await _run("write f", "x = 1", verify=True, limits=limits)
+
+    assert provider.verify_budget == expected
 
 
 async def test_a_derivation_failure_never_fails_the_run() -> None:

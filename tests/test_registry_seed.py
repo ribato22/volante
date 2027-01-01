@@ -283,7 +283,12 @@ def test_no_distribution_surface_ships_a_retired_model_id() -> None:
     # install paths that a user never sees the source of.
     import pathlib
 
-    retired = ("kimi-k2-0711-preview", "kimi-k2-turbo-preview", "kimi-k2-thinking")
+    retired = (
+        "kimi-k2-0711-preview",
+        "kimi-k2-turbo-preview",
+        "kimi-k2-thinking",
+        "claude-sonnet-4-5",  # 2026-11-30, /docs/en/about-claude/model-deprecations
+    )
     root = pathlib.Path(__file__).resolve().parents[1]
     surfaces = [
         root / "smithery.yaml",
@@ -295,17 +300,17 @@ def test_no_distribution_surface_ships_a_retired_model_id() -> None:
         f"{path.name}:{n}"
         for path in surfaces
         if path.exists()
-        for n, line in enumerate(path.read_text().splitlines(), 1)
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if any(dead in line for dead in retired)
     ]
-    assert not offenders, f"retired Moonshot model id still shipped in: {offenders}"
+    assert not offenders, f"retired model id still shipped in: {offenders}"
 
 
 # --- THE WHOLE ANTHROPIC TABLE ------------------------------------------------
 # VENDOR_FACTS above pins the two models that appear in the seed. bootstrap.py's
-# _ANTHROPIC_FACTS carries nine, and seven of them — including the flagship a user
-# is most likely to configure — were pinned by nothing at all. A table built to stop
-# stale numbers that only guards two of its nine rows is a guard in name.
+# _ANTHROPIC_FACTS carries many more, and all but two of them — including the flagship a
+# user is most likely to configure — were pinned by nothing at all. A table built to stop
+# stale numbers that only guards two of its rows is a guard in name.
 
 ANTHROPIC_TABLE_FACTS: dict[str, tuple[int, int, float, float]] = {
     # wire name: (context_window, max_output_tokens, $/1k in, $/1k out)
@@ -320,6 +325,15 @@ ANTHROPIC_TABLE_FACTS: dict[str, tuple[int, int, float, float]] = {
     "claude-sonnet-5": (1_000_000, 128_000, 0.003, 0.015),
     "claude-sonnet-4-6": (1_000_000, 128_000, 0.003, 0.015),
     "claude-haiku-4-5": (200_000, 64_000, 0.001, 0.005),
+    # Read 2027-01-01 from the same pricing page and /docs/en/about-claude/models/overview.
+    "claude-fable-5-2": (1_000_000, 128_000, 0.008, 0.040),
+    "claude-fable-5-1": (1_000_000, 128_000, 0.010, 0.050),
+    "claude-opus-5-6": (1_000_000, 128_000, 0.004, 0.020),
+    "claude-opus-5-5": (1_000_000, 128_000, 0.004, 0.020),
+    "claude-sonnet-5-6": (1_000_000, 128_000, 0.002, 0.010),
+    "claude-sonnet-5-5": (1_000_000, 128_000, 0.002, 0.010),
+    # Two published rates: $0.10/$0.50 up to 100k prompt tokens, $0.50/$2.50 above.
+    "claude-haiku-5-5": (1_000_000, 128_000, 0.0005, 0.0025),
 }
 
 

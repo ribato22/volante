@@ -270,7 +270,7 @@ def test_subscription_never_displaces_card_baseline(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_ENABLED", "1")
     monkeypatch.setattr(bootstrap, "_detect_cli", lambda binary: True)
     _registry, providers, baseline = build_providers_from_env(include_subscription=True)
-    assert baseline == "anthropic/claude-opus-4-8"  # card model stays baseline
+    assert baseline == "anthropic/claude-opus-5-6"  # card model stays baseline
     assert "claude-code/opus" in providers  # registered, just not baseline
 
 

@@ -104,7 +104,7 @@ startCommand:
       args: ['--from', 'volante[mcp]==0.10.0', 'volante-mcp'],
       env: {
         ANTHROPIC_API_KEY: config.anthropicApiKey ?? '',
-        ANTHROPIC_MODELS: config.anthropicModels ?? 'claude-opus-4-8',
+        ANTHROPIC_MODELS: config.anthropicModels ?? 'claude-opus-5-6',
         ...(config.anthropicNames ? { ANTHROPIC_NAMES: config.anthropicNames } : {}),
         ANTHROPIC_STRENGTHS: config.anthropicStrengths ?? '',
         ANTHROPIC_CONTEXT: String(config.anthropicContext ?? ''),
@@ -201,7 +201,7 @@ startCommand:
       }
     })
   exampleConfig:
-    anthropicModels: claude-opus-4-8,claude-sonnet-4-5
+    anthropicModels: claude-opus-5-6,claude-sonnet-5-6
     claudeCodeEnabled: false
     codexEnabled: false
     openaiCompatBaseUrl: https://api.example.com/v1

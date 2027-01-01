@@ -115,7 +115,7 @@
   },
   "user_config": {
     "anthropic_api_key": { "type": "string", "title": "Anthropic API key", "description": "Card-billed Anthropic API key.", "sensitive": true, "required": false },
-    "anthropic_models": { "type": "string", "title": "Anthropic models", "description": "Comma-separated wire model ids.", "default": "claude-opus-4-8", "required": false },
+    "anthropic_models": { "type": "string", "title": "Anthropic models", "description": "Comma-separated wire model ids.", "default": "claude-opus-5-6", "required": false },
     "anthropic_names": { "type": "string", "title": "Anthropic canonical names", "description": "Optional comma-separated canonical ids, one per model.", "required": false },
     "anthropic_strengths": { "type": "string", "title": "Anthropic strengths", "description": "Shared comma-separated strengths for this family.", "required": false },
     "anthropic_context": { "type": "string", "title": "Anthropic context window", "description": "Shared context-window tokens.", "required": false },

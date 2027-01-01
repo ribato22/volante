@@ -49,7 +49,9 @@ async def test_claude_request_carries_no_sampling_parameters(mode, wire_server, 
     server = wire_server(_reply)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", server.url)
     provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6")
-    req = CanonicalRequest(messages=[text("user", "hi")], max_tokens=64, temperature=0.0)
+    # 128k is what a direct answer asks for. Without a client timeout the SDK refuses a
+    # non-streaming request that large.
+    req = CanonicalRequest(messages=[text("user", "hi")], max_tokens=128_000, temperature=0.0)
 
     if mode == "stream":
         resp = await provider.stream(req, lambda _delta: None)

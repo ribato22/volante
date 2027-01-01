@@ -15,7 +15,7 @@ from volante.agent import AgenticWorker
 from volante.blackboard import Blackboard
 from volante.breaker import BREAKER, note_failure, note_success
 from volante.cost import CostMeter
-from volante.projector import Projector
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS, Projector
 from volante.providers.base import (
     EmptyOutputError,
     IncompleteOutputError,
@@ -1125,11 +1125,16 @@ class Runtime:
 
         answer = final if isinstance(final, str) else str(final)
         try:
+            model = self.registry.get(self.supervisor._model_id)
             resp = await asyncio.wait_for(
                 self.supervisor._provider.complete(
                     CanonicalRequest(
                         messages=[text("user", DERIVE_PROMPT.format(goal=goal))],
-                        max_tokens=900,
+                        max_tokens=min(
+                            PHASE_MAX_OUTPUT_TOKENS,
+                            model.max_output_tokens,
+                            max(1, model.context_window // 2),
+                        ),
                         temperature=0.0,
                         run_id="__verify__",
                         task_id="__verify__",

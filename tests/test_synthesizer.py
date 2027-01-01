@@ -284,15 +284,14 @@ async def test_synthesizer_call_gate_runs_immediately_before_provider() -> None:
 
 
 # --- the output budget has to fit the work, not just the summary ------------- #
-# `min(..., 2048, ...)` was a deliberate guard: with the real 128k output caps in
-# the registry, half of a 1M window left the model's own ceiling as the only bound,
-# and a NON-STREAMING synthesis could be asked for 128k tokens — crossing the client
-# timeout after the tokens were generated and billed.
+# A ceiling is needed: with the real 128k output caps in the registry, half of a 1M
+# window left the model's own limit as the only bound, and a NON-STREAMING synthesis
+# could be asked for 128k tokens — crossing the client timeout after the tokens were
+# generated and billed.
 #
-# But it also means Volante's final answer can never exceed ~2048 tokens however
-# much work the workers did, because everything funnels through one synthesis call.
-# The class of work orchestration has the clearest reason to win — work larger than
-# one response — was therefore out of reach architecturally, not merely unmeasured.
+# 2048 was too low a ceiling twice over. It kept the final answer under ~2048 tokens
+# however much work the workers did, and a model that thinks first spends it before
+# writing a word.
 
 
 def _bb_with(payloads: list[str]) -> Blackboard:
@@ -325,11 +324,10 @@ def _budget(bb: Blackboard, *, context_window=200_000, max_output_tokens=64_000)
     return synth._build_prompt("assemble it", bb)[2]
 
 
-async def test_a_short_answer_still_gets_a_summary_sized_budget() -> None:
-    # No change for ordinary goals: a handful of small artifacts is a summary, and
-    # asking for more room would only widen the window in which a slow generation
-    # crosses the caller's timeout.
-    assert _budget(_bb_with(["a short finding", "another one"])) == 2048
+async def test_a_short_answer_still_leaves_room_to_think() -> None:
+    # The artifacts are small, but thinking counts toward the same limit and every
+    # Claude 5 model thinks, so the budget cannot be sized to the answer.
+    assert _budget(_bb_with(["a short finding", "another one"])) == 8192
 
 
 async def test_artifacts_too_large_to_carry_raise_the_budget() -> None:

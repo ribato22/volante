@@ -184,9 +184,9 @@ def test_mcpb_pristine_and_user_key_only_config_bootstrap_cleanly(
     key_only = _render_mcpb_env(manifest, {"anthropic_api_key": "test-anthropic-key"})
     _replace_provider_environment(monkeypatch, key_only)
     registry, providers, baseline = build_providers_from_env()
-    assert set(providers) == {"anthropic/claude-opus-4-8"}
-    assert registry.get("anthropic/claude-opus-4-8").tier == 4
-    assert baseline == "anthropic/claude-opus-4-8"
+    assert set(providers) == {"anthropic/claude-opus-5-6"}
+    assert registry.get("anthropic/claude-opus-5-6").tier == 4
+    assert baseline == "anthropic/claude-opus-5-6"
 
 
 def test_smithery_exposes_the_complete_inventory_contract() -> None:

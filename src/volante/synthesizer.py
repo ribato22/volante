@@ -7,7 +7,7 @@ from typing import Protocol, runtime_checkable
 
 from volante.blackboard import Blackboard
 from volante.cost import CostMeter
-from volante.projector import model_input_char_budget
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS, model_input_char_budget
 from volante.providers.base import (
     EmptyOutputError,
     LLMProvider,
@@ -40,25 +40,6 @@ class SynthesisStrategy(Protocol):
 
 
 _DEFAULT_CONTEXT_WINDOW = 32_768
-_DEFAULT_MAX_OUTPUT_TOKENS = 2_048
-
-# What a synthesis may be asked to emit, as a function of what it has to carry.
-#
-# A summary needs no more than _DEFAULT_MAX_OUTPUT_TOKENS, and asking for more only
-# widens the window in which a slow non-streaming generation crosses the caller's
-# timeout — that is the whole reason the flat 2048 cap was introduced. But a flat cap
-# also means the final answer can never exceed ~2048 tokens no matter how much work
-# the workers did, because every run funnels through one synthesis call. Assembling
-# 60k characters of artifacts inside 8k characters is not a summary, it is a loss, and
-# it put the one class of work orchestration has a structural reason to win — work
-# larger than a single response — out of reach architecturally rather than merely
-# unmeasured.
-#
-# So the budget follows the artifacts, and the ceiling keeps the original guard: at
-# realistic generation rates 8192 tokens still completes well inside Runtime's 180 s
-# synthesis deadline, where the model's own 64k/128k ceiling would not.
-_ASSEMBLY_MAX_OUTPUT_TOKENS = 8_192
-_CHARS_PER_TOKEN = 4
 
 # Not formatting advice — the fix for a measured failure. Asked for a module plus tests
 # plus a README, the model put all three inside ONE python fence: once as raw markdown
@@ -131,7 +112,7 @@ class Synthesizer:
         # Safe bounded defaults for direct use. Runtime replaces these with the
         # selected model's registry metadata before a run.
         self._context_window = _DEFAULT_CONTEXT_WINDOW
-        self._max_output_tokens = _DEFAULT_MAX_OUTPUT_TOKENS
+        self._max_output_tokens = PHASE_MAX_OUTPUT_TOKENS
         self._before_call: Callable[[str], None] | None = None
 
     def set_call_gate(self, before_call: Callable[[str], None] | None) -> None:
@@ -148,20 +129,12 @@ class Synthesizer:
         self._max_output_tokens = max_output_tokens
 
     def _build_prompt(self, goal: str, bb: Blackboard) -> tuple[str, str, int]:
-        # The _DEFAULT_MAX_OUTPUT_TOKENS arm is what Supervisor._build_request
-        # already applies, and it matters more since the registry started carrying
-        # the real 128k output cap: half of a 1M window is 500k, so the model's own
-        # ceiling was the only bound left and a synthesis could be asked for 128k
-        # tokens on a NON-STREAMING request. Long before that finished it would
-        # cross the client timeout and fail — after the tokens were generated and
-        # billed. A synthesis is a summary; it does not need the model's ceiling.
-        # Enough room to carry the artifacts through, never more than the ceiling
-        # above, and never more than the model or its context actually allows.
-        artifact_chars = sum(len(str(payload)) for payload in bb.current_artifacts().values())
-        needed = artifact_chars // _CHARS_PER_TOKEN
+        # Never more than the model or its context allows, and never the model's own 64k/128k
+        # ceiling: on a NON-STREAMING request that crosses the client timeout after the
+        # tokens were generated and billed.
         output_tokens = min(
             self._max_output_tokens,
-            max(_DEFAULT_MAX_OUTPUT_TOKENS, min(needed, _ASSEMBLY_MAX_OUTPUT_TOKENS)),
+            PHASE_MAX_OUTPUT_TOKENS,
             max(1, self._context_window // 2),
         )
         char_budget = model_input_char_budget(self._context_window, output_tokens)

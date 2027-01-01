@@ -128,6 +128,15 @@ _ANTHROPIC_FACTS: dict[str, tuple[int, int, float, float]] = {
     "claude-sonnet-5": (1_000_000, 128_000, 0.003, 0.015),
     "claude-sonnet-4-6": (1_000_000, 128_000, 0.003, 0.015),
     "claude-haiku-4-5": (200_000, 64_000, 0.001, 0.005),
+    # Read 2027-01-01. Haiku 5.5 costs less below 100k prompt tokens; the rate above it
+    # is stored for the same reason as Sonnet 5's.
+    "claude-fable-5-2": (1_000_000, 128_000, 0.008, 0.040),
+    "claude-fable-5-1": (1_000_000, 128_000, 0.010, 0.050),
+    "claude-opus-5-6": (1_000_000, 128_000, 0.004, 0.020),
+    "claude-opus-5-5": (1_000_000, 128_000, 0.004, 0.020),
+    "claude-sonnet-5-6": (1_000_000, 128_000, 0.002, 0.010),
+    "claude-sonnet-5-5": (1_000_000, 128_000, 0.002, 0.010),
+    "claude-haiku-5-5": (1_000_000, 128_000, 0.0005, 0.0025),
 }
 
 # For a wire name we have no sourced numbers for. Deliberately wrong in the SAFE
@@ -477,7 +486,7 @@ def build_providers_from_env(
             env,
             "ANTHROPIC_MODELS",
             "ANTHROPIC_MODEL",
-            default="claude-opus-4-8",
+            default="claude-opus-5-6",
         )
         names = _canonical_names(
             env,

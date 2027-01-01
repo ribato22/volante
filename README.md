@@ -595,7 +595,7 @@ Instead, the routing inventory is explicit and auditable:
 
 ```bash
 # Comma-separated lists; the singular forms remain backward compatible.
-export ANTHROPIC_MODELS=claude-opus-4-8,claude-sonnet-4-5
+export ANTHROPIC_MODELS=claude-opus-5-6,claude-sonnet-5-6
 export ANTHROPIC_NAMES=anthropic/opus,anthropic/sonnet
 export MOONSHOT_MODELS=kimi-k3,kimi-k2.6
 export OLLAMA_MODELS=qwen2.5-coder:14b,llama3.2

@@ -1003,6 +1003,33 @@ async def test_a_plan_cut_off_at_max_tokens_is_retried_not_fatal() -> None:
     assert [t.id for t in tasks] == ["1"]
 
 
+class _ThinksFirst:
+    """Spends 4,000 tokens before its first word. Thinking counts toward max_tokens."""
+
+    name = "m"
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        cut_off = req.max_tokens <= 4_000
+        plan = (
+            '[{"id": "1", "description": "a", "type": "code", "mode": "one_shot",'
+            ' "difficulty": "easy", "depends_on": [], "required_tools": []}]'
+        )
+        return CanonicalResponse(
+            content=[TextBlock(text="" if cut_off else plan)],
+            usage=Usage(prompt_tokens=1, completion_tokens=1),
+            model="m",
+            stop_reason="max_tokens" if cut_off else "end_turn",
+            latency_ms=1,
+        )
+
+
+async def test_a_planner_that_thinks_first_still_has_room_for_the_plan() -> None:
+    supervisor = Supervisor(_ThinksFirst(), "m", CostMeter())
+    supervisor.set_model_limits(context_window=1_000_000, max_output_tokens=128_000)
+
+    assert [t.id for t in await supervisor.plan("build a thing")] == ["1"]
+
+
 async def test_the_correction_names_the_length_problem() -> None:
     """A generic "send JSON only" nudge is no help when the reply already WAS JSON and
     merely did not fit. The retry has to say what actually went wrong."""
