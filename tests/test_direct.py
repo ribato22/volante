@@ -104,6 +104,19 @@ async def test_the_router_still_chooses_and_the_choice_is_recorded() -> None:
     assert weak.calls == 0
 
 
+async def test_direct_trace_explains_the_choice() -> None:
+    """Why this model, and why not that one: answerable on the default path too."""
+    prose = replace(_model("prose", 4), strengths={"reasoning"})
+
+    result = await _run(
+        {"prose": _Provider("prose", "x"), "m": _Provider("m", "answer")}, [prose, _model("m")]
+    )
+
+    trace = result.routing_decisions["__direct__"]
+    assert {"candidates", "rejected_models", "objective"} <= trace.keys()
+    assert trace["rejected_models"] == {"prose": ["missing required strengths ['coding']"]}
+
+
 async def test_a_failing_model_falls_over_to_the_next_ranked_one() -> None:
     boom = _Provider("strong", ProviderError("upstream down", retryable=False))
     ok = _Provider("weak", "recovered")
@@ -334,6 +347,20 @@ async def test_verification_leaves_no_workspace_behind(tmp_path) -> None:
     assert result.checks.all_passed
     assert workspaces, "the detector never reached the sandbox"
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_the_detector_stays_with_the_model_the_user_named() -> None:
+    """`--model sub --verify` must not send the goal to, or bill, some other model."""
+    sub, card = _Provider("sub", "answer"), _Provider("card", "answer")
+    runtime = _runtime(
+        {"sub": sub, "card": card}, [_model("sub", billing="plan_included"), _model("card")]
+    )
+    runtime.verify_answer = True
+    runtime.sandbox_factory = lambda workspace: None  # type: ignore[assignment,return-value]
+
+    await runtime.aanswer("f() returns 1", model_ids=["sub"])
+
+    assert (sub.calls, card.calls) == (2, 0)
 
 
 async def test_a_runtime_runs_one_goal_whichever_path_it_took() -> None:

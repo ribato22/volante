@@ -940,18 +940,18 @@ def make_direct_runtime_factory(
     """Factory for runs that answer in one call (:meth:`Runtime.aanswer`).
 
     Nothing is planned, so a subscription-only setup pays for no planner probe; and one
-    call has no tools, so no sandbox is looked for. To orchestrate, build the Runtime with
-    :func:`make_verified_runtime_factory`, which does both."""
-    planner_id = _planner_model_id(registry, providers, model_id)
+    call has no tools, so no sandbox is looked for. ``model_id`` only writes the checks when
+    ``verify_answer`` is on; the router picks who answers. To orchestrate, build the Runtime
+    with :func:`make_verified_runtime_factory`, which does plan and look for a sandbox."""
 
     def make_runtime() -> Runtime:
         cost_meter = CostMeter()
         return Runtime(
-            supervisor=Supervisor(providers[planner_id], planner_id, cost_meter, prefer=prefer),
+            supervisor=Supervisor(providers[model_id], model_id, cost_meter, prefer=prefer),
             router=Router(registry, prefer=prefer),
             projector=Projector(registry),
             worker=Worker(providers, cost_meter),
-            synthesizer=Synthesizer(providers[planner_id], planner_id, cost_meter),
+            synthesizer=Synthesizer(providers[model_id], model_id, cost_meter),
             registry=registry,
             cost_meter=cost_meter,
             available_tool_names=set(),

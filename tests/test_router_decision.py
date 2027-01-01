@@ -623,3 +623,13 @@ def test_redistribution_preserves_the_raw_ranking_exactly() -> None:
     }
     expected = tuple(sorted(raw_totals, key=lambda mid: (-raw_totals[mid], mid)))
     assert decision.ranked_model_ids == expected
+
+
+def test_a_restricted_decision_is_made_and_explained_among_the_named_models() -> None:
+    router = Router(Registry(_cross_provider_inventory()))
+
+    decision = router.route_decision(_task(), model_ids=["ollama/qwen-coder", "codex/default"])
+
+    assert decision.ranked_model_ids == ("codex/default", "ollama/qwen-coder")
+    assert {c.model_id for c in decision.candidates} == {"ollama/qwen-coder", "codex/default"}
+    assert "Selected 'codex/default' from 2 eligible" in decision.explanation

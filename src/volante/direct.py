@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 
 from volante.blackboard import Blackboard
@@ -59,6 +59,7 @@ async def answer_directly(
     on_text: Any = None,
     verify: Callable[[str, str, str], Awaitable[Any]] | None = None,
     before_call: Callable[[str], None] | None = None,
+    model_ids: Collection[str] | None = None,
 ) -> RunResult:
     """Route the goal, call the chosen model once, return the same RunResult shape.
 
@@ -74,6 +75,9 @@ async def answer_directly(
     ``before_call`` (optional) sees each model id before it is called and refuses the
     attempt by raising ``ProviderError``. ``Runtime.aanswer``, the entry point every
     surface uses, counts and caps subscription calls with it.
+
+    ``model_ids`` (optional) restricts the run, failover included, to those models.
+    Raises ``NoEligibleModelError`` before any call when no allowed model can take the goal.
     """
     validate_goal(goal)
     started = time.perf_counter()
@@ -85,15 +89,15 @@ async def answer_directly(
         mode="one_shot",
         difficulty=_DIRECT_DIFFICULTY,
     )
-    ranked = router.route_ranked(task)
+    decision = router.route_decision(task, model_ids=model_ids)
     trace: dict[str, Any] = {
-        "selected_model_id": ranked[0] if ranked else None,
+        **decision.to_trace(),
         "executed_model_id": None,
         "fallback_events": [],
     }
 
     last_error: Exception | None = None
-    for model_id in ranked:
+    for model_id in decision.ranked_model_ids:
         if model_id not in providers:
             continue
         # Circuit-breaker gate: a model in a known outage is not probed again,

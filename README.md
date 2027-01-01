@@ -350,8 +350,8 @@ synthesis instead. Flags (`volante --help`):
 | Flag | Description |
 |---|---|
 | `--prefer {quality,cash_protect_quota,local,cheap}` | routing objective. `quality` (default) ranks predicted task fit; `cash_protect_quota` reserves subscription quota; `local` prioritizes eligible local models; `cheap` prioritizes configured economic cost |
-| `--provider NAME` / `-P NAME` | restrict the planner/synth baseline to this provider |
-| `--model ID` | override the planner/synth `model_id` |
+| `--provider NAME` / `-P NAME` | answer only with this provider's models, failover included. With `--orchestrate`: plan and synthesize with them |
+| `--model ID` | answer only with this model. With `--orchestrate`: plan and synthesize with it |
 | `--orchestrate` | plan a task DAG and synthesize the results instead of answering in one call: 8.8x the cost and not measurably better across 72 paired runs. Use it for work that needs a tool loop (run code, read a file, fetch a URL) |
 | `--verify` | derive checks from the goal, run them against the answer in the sandbox, and print which passed and failed; costs one extra model call |
 | `--list-models` | print the complete configured/detected routing inventory and exit; combine with `--json` for machine-readable output |
@@ -360,8 +360,9 @@ synthesis instead. Flags (`volante --help`):
 | `--no-stream` | print the answer once it is complete instead of streaming it |
 | `--version` | print the installed version and exit |
 
-Exit codes: `0` success, `1` run failure, `2` config error (e.g. no provider configured), `130`
-Ctrl-C (prints whatever partial output had streamed so far — never a raw traceback).
+Exit codes: `0` success, `1` run failure, `2` config error (no provider configured, or no model you
+allowed can take the goal), `130` Ctrl-C (prints whatever partial output had streamed so far — never
+a raw traceback).
 
 The summary reports `billed_usd` (real cash spent) vs. `credit_usd` (subscription/plan
 API-equivalent value, not cash), physical `subscription_calls`, and a per-task route trace. JSON

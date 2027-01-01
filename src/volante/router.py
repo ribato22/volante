@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -183,6 +184,18 @@ class RoutingDecision:
         """Return a JSON-compatible representation for CLI/UI/MCP integrations."""
 
         return asdict(self)
+
+    def to_trace(self) -> dict[str, Any]:
+        """:meth:`to_dict` plus the index a run's trace carries: why not model X?"""
+
+        return {
+            **self.to_dict(),
+            "rejected_models": {
+                candidate.model_id: list(candidate.rejection_reasons)
+                for candidate in self.candidates
+                if not candidate.eligible
+            },
+        }
 
 
 def _cash(model: ModelInfo) -> float:
@@ -654,8 +667,11 @@ class Router:
         task: Task,
         *,
         estimated_input_tokens: int | None = None,
+        model_ids: Collection[str] | None = None,
     ) -> RoutingDecision:
-        """Return the selected model plus the evidence for every configured model."""
+        """Return the selected model plus the evidence for every configured model.
+
+        ``model_ids`` restricts the decision to the models the caller named."""
 
         self._validate_task(task)
         required = _TYPE_STRENGTHS[task.type]
@@ -702,6 +718,8 @@ class Router:
         # therefore accounts for the complete cross-provider inventory, including
         # candidates rejected by hard constraints.
         for model in self._registry.all():
+            if model_ids is not None and model.id not in model_ids:
+                continue
             profile = self._registry.quality_profile(model.id)
             rejection_reasons = _eligibility_reasons(
                 model,

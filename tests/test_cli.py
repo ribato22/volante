@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -321,7 +322,7 @@ class _StubRuntime:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def aanswer(self, goal, on_text=None):
+    async def aanswer(self, goal, on_text=None, model_ids=None):
         self.calls.append("aanswer")
         if on_text is not None:
             on_text("direct ")
@@ -615,6 +616,102 @@ def test_the_route_line_names_a_task_only_when_there_is_one() -> None:
 
     assert "route: selected=a/x executed=a/x objective=quality" in lines
     assert "route[T1]: selected=a/y executed=a/z objective=quality" in lines
+
+
+class _Spy:
+    """Answers, or raises `error`, and counts how often it was asked."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.error: Exception | None = None
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return CanonicalResponse(
+            content=[TextBlock(text="answer")],
+            usage=Usage(prompt_tokens=3, completion_tokens=5),
+            model="spy",
+            stop_reason="end_turn",
+            latency_ms=1,
+        )
+
+
+def _inventory(monkeypatch, *models: ModelInfo) -> dict[str, _Spy]:
+    """Configure the CLI with `models`, the first being the default planner."""
+    spies = {model.id: _Spy() for model in models}
+    monkeypatch.setattr(
+        cli,
+        "build_providers_from_env",
+        lambda **_: (Registry(list(models)), spies, models[0].id),
+    )
+    return spies
+
+
+def _tiered(mid: str, tier: int, provider: str = "a") -> ModelInfo:
+    return replace(_priced(mid, 0.001, 0.002), tier=tier, provider=provider)
+
+
+def test_model_flag_pins_the_one_call_path(monkeypatch, capsys) -> None:
+    spies = _inventory(monkeypatch, _tiered("m/big", 4), _tiered("m/small", 1))
+
+    assert cli.main(["--model", "m/small", "--json", "do it"]) == 0
+
+    trace = json.loads(capsys.readouterr().out)["routing_decisions"]["__direct__"]
+    assert trace["executed_model_id"] == "m/small"
+    assert spies["m/big"].calls == 0
+
+
+def test_provider_flag_restricts_the_one_call_path(monkeypatch, capsys) -> None:
+    """Failover too: it stays with the provider the user named."""
+    spies = _inventory(
+        monkeypatch,
+        _tiered("a/best", 4),
+        _tiered("b/first", 3, provider="b"),
+        _tiered("b/second", 2, provider="b"),
+    )
+    spies["b/first"].error = ProviderError("down", retryable=False)
+
+    assert cli.main(["--provider", "b", "--json", "do it"]) == 0
+
+    assert {mid: spy.calls for mid, spy in spies.items()} == {
+        "a/best": 0,
+        "b/first": 1,
+        "b/second": 1,
+    }
+
+
+def test_pinned_model_that_fails_the_hard_filter_is_refused(monkeypatch, capsys) -> None:
+    """Answering with some other model would hide that the named one cannot do this."""
+    prose = replace(_tiered("m/prose", 1), strengths={"reasoning"})
+    spies = _inventory(monkeypatch, _tiered("m/big", 4), prose)
+
+    assert cli.main(["--model", "m/prose", "--no-stream", "do it"]) == 2
+
+    assert "m/prose: missing required strengths ['coding']" in capsys.readouterr().err
+    assert [spy.calls for spy in spies.values()] == [0, 0]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["--model", "typo"], ["--provider", "typo"], ["--provider", "b", "--model", "a/x"]],
+)
+def test_flags_that_match_no_model_are_a_setup_error(monkeypatch, capsys, flags) -> None:
+    spies = _inventory(monkeypatch, _tiered("a/x", 4), _tiered("b/y", 1, provider="b"))
+
+    assert cli.main([*flags, "do it"]) == 2
+
+    assert " ".join(flags) in capsys.readouterr().err
+    assert [spy.calls for spy in spies.values()] == [0, 0]
+
+
+def test_prefer_cheap_is_reported_as_cheap(monkeypatch, capsys) -> None:
+    _inventory(monkeypatch, _tiered("m", 3))
+
+    assert cli.main(["--prefer", "cheap", "--no-stream", "do it"]) == 0
+
+    assert "objective=cheap" in capsys.readouterr().out
 
 
 def test_orchestrate_opts_back_into_the_dag_path(monkeypatch) -> None:

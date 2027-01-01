@@ -14,6 +14,7 @@ from volante.bootstrap import (
     make_verified_runtime_factory,
 )
 from volante.registry import Registry
+from volante.router import NoEligibleModelError
 from volante.runtime import Runtime
 from volante.types import RunResult
 
@@ -122,9 +123,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--provider",
         "-P",
         default=None,
-        help="restrict the planner/synth baseline to this provider name",
+        help=(
+            "answer only with this provider's models "
+            "(with --orchestrate: plan and synthesize with them)"
+        ),
     )
-    parser.add_argument("--model", default=None, help="override the planner/synth model_id")
+    parser.add_argument(
+        "--model",
+        metavar="ID",
+        default=None,
+        help="answer only with this model (with --orchestrate: plan and synthesize with it)",
+    )
     parser.add_argument(
         "--json", action="store_true", help="print the run summary as one JSON line"
     )
@@ -139,6 +148,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
+def _allowed_models(args: argparse.Namespace, registry: Registry) -> list[str] | None:
+    """The models --provider and --model restrict this run to; None means all of them."""
+    if args.provider is None and args.model is None:
+        return None
+    return [
+        model.id
+        for model in registry.all()
+        if args.provider in (None, model.provider) and args.model in (None, model.id)
+    ]
+
+
 def _build(args: argparse.Namespace) -> tuple[Registry, Runtime]:
     """Build (registry, fresh runtime) from env via bootstrap. The CLI opts into
     subscription providers (include_subscription=True); actual registration still
@@ -150,18 +170,13 @@ def _build(args: argparse.Namespace) -> tuple[Registry, Runtime]:
     registry, providers, model_id = build_providers_from_env(
         prefer=args.prefer, include_subscription=True
     )
-    if args.provider is not None:
-        match = next(
-            (m.id for m in registry.all() if m.provider == args.provider and m.id in providers),
-            None,
-        )
-        if match is None:
-            raise RuntimeError(f"no configured model for provider {args.provider!r}")
-        model_id = match
-    if args.model is not None:
-        if args.model not in providers:
-            raise RuntimeError(f"model {args.model!r} is not configured")
-        model_id = args.model
+    allowed = _allowed_models(args, registry)
+    if allowed is not None:
+        if not allowed:
+            flags = (("--provider", args.provider), ("--model", args.model))
+            wanted = " ".join(f"{flag} {value}" for flag, value in flags if value is not None)
+            raise RuntimeError(f"no configured model matches {wanted}; see --list-models")
+        model_id = allowed[0]
     # One call is the DEFAULT. Measured across 72 paired runs, orchestration scored
     # -0.047 against it [95% CI -0.135, +0.041] at 8.8x the cost: the interval bounds
     # its best case at roughly +0.04, which is not worth an order of magnitude. It stays
@@ -578,6 +593,7 @@ async def _aexecute(
     orchestrate: bool,
     stream: bool,
     collected: list[str],
+    model_ids: list[str] | None = None,
 ) -> RunResult:
     def on_text(delta: str) -> None:  # the answer, or planning + synthesis
         collected.append(delta)
@@ -588,7 +604,7 @@ async def _aexecute(
         on_text(f"[{task_id}] {delta}")
 
     if not orchestrate:
-        return await runtime.aanswer(goal, on_text if stream else None)
+        return await runtime.aanswer(goal, on_text if stream else None, model_ids=model_ids)
     if not stream:
         return await runtime.aexecute(goal)
     return await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
@@ -657,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
                 orchestrate=args.orchestrate,
                 stream=stream,
                 collected=collected,
+                model_ids=_allowed_models(args, registry),
             )
         )
         record_run(result, goal=args.goal, prefer=args.prefer, source="cli")
@@ -683,6 +700,11 @@ def main(argv: list[str] | None = None) -> int:
         # Downstream reader closed early (e.g. `volante goal | head`), possibly mid-stream
         # or mid-summary; a closed pipe is not a volante failure.
         return _handle_broken_pipe()
+    except NoEligibleModelError as exc:
+        # Refused before any call: the inventory, or the model named with --model, cannot
+        # take this goal. A setup problem like the ones _build reports, not a failed run.
+        print(str(exc), file=sys.stderr)
+        return 2
     except Exception as exc:  # noqa: BLE001 - user-facing entrypoint: no raw tracebacks.
         # Supervisor.plan/Worker/Synthesizer can raise ProviderError (network/auth) or
         # ValueError (planner returned an unparseable/invalid plan) uncaught by Runtime;

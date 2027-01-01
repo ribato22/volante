@@ -7,7 +7,7 @@ import random
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -590,19 +590,6 @@ class Runtime:
                 }
             )
 
-    @staticmethod
-    def _serialize_routing_decision(decision: object) -> dict[str, Any]:
-        serialized = decision.to_dict()  # type: ignore[attr-defined]
-        candidates = serialized.get("candidates", ())
-        rejected: dict[str, list[str]] = {}
-        for candidate in candidates:
-            if not candidate.get("eligible", False):
-                rejected[str(candidate["model_id"])] = list(candidate.get("rejection_reasons", ()))
-        # Keep an explicit index in addition to the complete candidate records:
-        # consumers can answer "why not model X?" without reverse-engineering.
-        serialized["rejected_models"] = rejected
-        return serialized
-
     async def _run_task(
         self,
         task: Task,
@@ -637,7 +624,7 @@ class Runtime:
                     else:
                         decision = decide(task)
                     model_ids = list(decision.ranked_model_ids)
-                    self._routing_decisions[task.id] = self._serialize_routing_decision(decision)
+                    self._routing_decisions[task.id] = decision.to_trace()
                 else:
                     model_ids = self.router.route_ranked(task)
             except NoEligibleModelError as exc:
@@ -1238,11 +1225,20 @@ class Runtime:
         self._task_errors = {}
         self._routing_decisions = {}
 
-    async def aanswer(self, goal: str, on_text: Callable[[str], None] | None = None) -> RunResult:
+    async def aanswer(
+        self,
+        goal: str,
+        on_text: Callable[[str], None] | None = None,
+        *,
+        model_ids: Collection[str] | None = None,
+    ) -> RunResult:
         """Answer in ONE call: the router still picks the model, nothing is planned.
 
         What the CLI, the MCP server and the Web UI do by default. Use :meth:`aexecute`
         when the goal needs a tool (run code, read a file, fetch a URL): one call has none.
+
+        ``model_ids`` restricts the run, failover included, to those models. Raises
+        ``NoEligibleModelError``, before any call, when none of them can take the goal.
         """
         self._start_run()
 
@@ -1263,6 +1259,7 @@ class Runtime:
             on_text=on_text,
             verify=verify if self.verify_answer else None,
             before_call=self._before_model_call,
+            model_ids=model_ids,
         )
         result.subscription_calls = self._sub_calls
         result.capability_notice = self._run_notice()

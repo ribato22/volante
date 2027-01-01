@@ -10,6 +10,7 @@ from volante.cost import CostMeter
 from volante.direct import answer_directly
 from volante.providers.base import ProviderError
 from volante.registry import Registry
+from volante.router import Router
 from volante.runtime import Runtime
 from volante.types import (
     CanonicalRequest,
@@ -210,8 +211,8 @@ async def test_one_shot_all_open_fails_without_any_call(
 async def test_direct_path_skips_open_model(tmp_path: Path) -> None:
     dead = _Provider("d", [TimeoutError("down"), TimeoutError("down")])
     live = _Provider("l", [_response("hello", "l")])
-    router = _RankedRouter(["d", "l"])
     registry = Registry([_model("d"), _model("l")])
+    router = Router(registry)  # equal models rank by id: "d" first
 
     # One failing probe per run (the direct path has no retry loop): the first
     # and second runs each pay one call before the 2nd consecutive failure opens
