@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import http.server
+import inspect
 import json
 import threading
 from collections.abc import Callable, Iterator
@@ -16,7 +18,8 @@ def wire_server() -> Iterator[Callable[..., SimpleNamespace]]:
 
     The other provider tests swap the SDK client for a fake that accepts any keyword,
     so they cannot notice an SDK or API that stops accepting one. These go through the
-    real SDK. A ``str`` payload is sent as server-sent events, anything else as JSON.
+    real SDK. A ``str`` payload is sent as server-sent events, a generator of them as it
+    yields, anything else as JSON.
     """
     servers: list[http.server.ThreadingHTTPServer] = []
 
@@ -31,6 +34,14 @@ def wire_server() -> Iterator[Callable[..., SimpleNamespace]]:
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 bodies.append(body)
                 status, payload = reply(body)
+                if inspect.isgenerator(payload):
+                    self.send_response(status)
+                    self.send_header("content-type", "text/event-stream")
+                    self.end_headers()  # no length: HTTP/1.0 ends the body by closing
+                    with contextlib.suppress(ConnectionError):  # the client gave up first
+                        for event in payload:
+                            self.wfile.write(event.encode())
+                    return
                 sse = isinstance(payload, str)
                 data = (payload if sse else json.dumps(payload)).encode()
                 self.send_response(status)

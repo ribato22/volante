@@ -142,6 +142,15 @@ def ensure_complete_response(
     return response
 
 
+def is_transport_error(exc: BaseException) -> bool:
+    """The HTTP client's own error for a connection that dropped or went silent.
+
+    Older SDKs let it through once a response has started. By name, because the SDKs moved
+    from httpx to httpx2.
+    """
+    return any(cls.__name__ == "TransportError" for cls in type(exc).__mro__)
+
+
 def fallback_reason(error: Exception) -> str | None:
     """Why the next ranked model gets a turn, in the words the routing trace uses.
 

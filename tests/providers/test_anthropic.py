@@ -18,10 +18,33 @@ class _FakeMessages:
         self._exc = exc
         self.calls: list[dict] = []
 
-    async def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.calls.append(kwargs)
+        return _FakeStream(self._result, self._exc)
+
+
+class _FakeStream:
+    """What `messages.stream()` returns, around one finished message or one error."""
+
+    def __init__(self, result, exc=None):
+        self._result = result
+        self._exc = exc
+
+    async def __aenter__(self):
         if self._exc is not None:
             raise self._exc
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return None
+
+    @property
+    async def text_stream(self):
+        for block in self._result.content:
+            if block.type == "text":
+                yield block.text
+
+    async def get_final_message(self):
         return self._result
 
 

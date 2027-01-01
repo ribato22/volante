@@ -14,6 +14,7 @@ from volante.providers.base import (
     classify_429,
     is_candidate_unavailable,
     is_quota_exhausted,
+    is_transport_error,
 )
 from volante.types import (
     CanonicalMessage,
@@ -121,6 +122,8 @@ def _status_of(err: BaseException) -> int | None:
 def _is_network_error(err: BaseException) -> bool:
     if isinstance(err, (APITimeoutError, APIConnectionError, TimeoutError, ConnectionError)):
         return True
+    if is_transport_error(err):
+        return True
     name = type(err).__name__
     return name.endswith("TimeoutError") or name.endswith("ConnectionError")
 
@@ -138,7 +141,7 @@ def _to_provider_error(err: BaseException, billing: str) -> ProviderError:
 
     Depletion (any status) & ambiguous 429 handled here; all other paths delegate
     to `_classify_error` unchanged (network/timeout + 400/500 status semantics)."""
-    msg = str(err)
+    msg = str(err) or type(err).__name__  # httpx's ReadTimeout has no text
     status = _status_of(err)
     # Credit/quota DEPLETION (any status) -> reroute, NO backoff.
     if is_quota_exhausted(msg):

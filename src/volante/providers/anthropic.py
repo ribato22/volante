@@ -10,6 +10,7 @@ from volante.providers.base import (
     classify_429,
     is_candidate_unavailable,
     is_quota_exhausted,
+    is_transport_error,
 )
 from volante.types import (
     CanonicalRequest,
@@ -22,6 +23,15 @@ from volante.types import (
 
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
 
+# An error inside an open stream comes under the 200 that opened it. Its type says which
+# status it stands for: https://platform.claude.com/docs/en/api/errors
+_STREAM_ERROR_STATUS = {
+    "rate_limit_error": 429,
+    "api_error": 500,
+    "timeout_error": 504,
+    "overloaded_error": 529,
+}
+
 
 def _est(s: str) -> int:
     """Cheap token estimate; never returns 0 (contract: NEVER Usage(0, 0))."""
@@ -32,12 +42,26 @@ def _retryable_status(status: int) -> bool:
     return status in _RETRYABLE_STATUSES or status >= 500
 
 
+def _stream_error_status(exc: Exception) -> int | None:
+    body = getattr(exc, "body", None)
+    error = body.get("error") if isinstance(body, dict) else None
+    return _STREAM_ERROR_STATUS.get(str(error.get("type"))) if isinstance(error, dict) else None
+
+
 def _to_provider_error(exc: Exception, billing: str = "card") -> ProviderError:
     # Timeout / connection failures are always retryable (status unknown).
-    if isinstance(exc, (anthropic.APITimeoutError, anthropic.APIConnectionError)):
-        return ProviderError(str(exc), retryable=True, status=None)
+    if isinstance(
+        exc, (anthropic.APITimeoutError, anthropic.APIConnectionError)
+    ) or is_transport_error(exc):
+        return ProviderError(
+            str(exc) or type(exc).__name__,  # httpx's ReadTimeout has no text
+            retryable=True,
+            status=None,
+        )
     status = getattr(exc, "status_code", None)
     istatus = status if isinstance(status, int) else None
+    if istatus == 200:
+        istatus = _stream_error_status(exc)
     msg = str(exc)
     # Credit/quota DEPLETION may arrive as 400 (credit balance) OR 429 (plan cap):
     # detect via body/message, not status alone -> reroute, NO backoff (§6.3).
@@ -163,44 +187,13 @@ class AnthropicProvider:
         # calls, latency, cost, or subscription-budget accounting.
         self._client = anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=0)
 
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        # Streamed although nobody reads the deltas: an unstreamed reply is silent until it is
+        # finished, so the HTTP timeout would cap the whole answer, thinking included.
+        return await self.stream(req, lambda _delta: None)
+
     # `req.temperature` is not sent: Claude 4.7+ answers any value but 1 with a 400, and
     # the SDK dropped the argument in 2.0.0.
-    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
-        system_text, messages = _split_messages(req.messages)
-        kwargs: dict[str, Any] = {
-            "model": self.model,
-            "max_tokens": req.max_tokens,
-            "messages": messages,
-        }
-        if system_text:
-            kwargs["system"] = system_text
-        if req.tools:
-            kwargs["tools"] = [
-                {
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": t.input_schema,
-                }
-                for t in req.tools
-            ]
-
-        start = time.perf_counter()
-        try:
-            resp = await self._client.messages.create(**kwargs)
-        except Exception as exc:  # noqa: BLE001 — mapped to ProviderError below
-            raise _to_provider_error(exc, self.billing) from exc
-        latency_ms = int((time.perf_counter() - start) * 1000)
-
-        content = _extract_content(resp)
-        usage = _extract_usage(resp, req, content)
-        return CanonicalResponse(
-            content=content,
-            usage=usage,
-            model=getattr(resp, "model", None) or self.model,
-            stop_reason=_extract_stop_reason(resp),
-            latency_ms=latency_ms,
-        )
-
     async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
         system_text, messages = _split_messages(req.messages)
         kwargs: dict[str, Any] = {

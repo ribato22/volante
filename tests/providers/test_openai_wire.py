@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -129,3 +130,28 @@ async def test_a_400_the_adapter_cannot_fix_is_reported(param, code, requests, w
     assert exc.value.status == 400
     assert not exc.value.retryable
     assert len(server.bodies) == requests
+
+
+async def test_a_stream_that_goes_silent_is_retryable(wire_server):
+    """Older SDKs let httpx's own error through once the response has started, and it used to
+    read as a rejected request."""
+
+    def stalls(body: dict[str, Any]) -> tuple[int, Any]:
+        chunk = _permissive(body)[1].split("\n\n")[0]
+
+        def events():
+            yield chunk + "\n\n"
+            time.sleep(0.8)
+            yield "data: [DONE]\n\n"
+
+        return 200, events()
+
+    provider = OpenAICompatProvider(
+        base_url=f"{wire_server(stalls).url}/v1", api_key="test-key", model="m", timeout=0.3
+    )
+
+    with pytest.raises(ProviderError) as caught:
+        await provider.stream(REQ, lambda _delta: None)
+
+    assert caught.value.retryable
+    assert str(caught.value), "httpx leaves this one blank"

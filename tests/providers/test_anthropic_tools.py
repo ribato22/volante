@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from tests.providers.test_anthropic import _FakeStream
 
 from volante.providers.anthropic import AnthropicProvider
 from volante.types import (
@@ -32,9 +33,9 @@ class _FakeMessages:
         self._resp = resp
         self.captured: dict | None = None
 
-    async def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.captured = kwargs
-        return self._resp
+        return _FakeStream(self._resp)
 
 
 class _FakeClient:

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
 
 from volante.providers.anthropic import AnthropicProvider
+from volante.providers.base import ProviderError
 from volante.types import CanonicalRequest, ToolSpec, text
 
 
@@ -49,8 +51,7 @@ async def test_claude_request_carries_no_sampling_parameters(mode, wire_server, 
     server = wire_server(_reply)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", server.url)
     provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6")
-    # 128k is what a direct answer asks for. Without a client timeout the SDK refuses a
-    # non-streaming request that large.
+    # 128k is what a direct answer asks for; the SDK refuses that much unstreamed.
     req = CanonicalRequest(
         messages=[text("system", "be brief"), text("user", "hi")],
         max_tokens=128_000,
@@ -68,3 +69,74 @@ async def test_claude_request_carries_no_sampling_parameters(mode, wire_server, 
     assert not {"temperature", "top_p", "top_k"} & server.bodies[0].keys()
     assert server.bodies[0]["system"] == "be brief"
     assert server.bodies[0]["tools"][0]["name"] == "read_file"
+
+
+async def test_an_answer_may_take_longer_than_the_http_timeout(wire_server, monkeypatch):
+    """The timeout is for a connection that went silent. An unstreamed reply is silent until
+    it is finished, so MCP and `--json` lost every answer that took over two minutes."""
+
+    def slow(body: dict[str, Any]) -> tuple[int, Any]:
+        status, payload = _reply(body)
+        if not body.get("stream"):
+            time.sleep(0.9)
+            return status, payload
+
+        def drip():
+            for event in payload.split("\n\n"):
+                time.sleep(0.15)
+                yield event + "\n\n"
+
+        return status, drip()
+
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", wire_server(slow).url)
+    provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6", timeout=0.6)
+
+    resp = await provider.complete(CanonicalRequest(messages=[text("user", "hi")], max_tokens=16))
+
+    assert resp.content[0].text == "ok"
+    assert (resp.usage.prompt_tokens, resp.usage.completion_tokens) == (10, 5)
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [("overloaded_error", 529), ("api_error", 500), ("rate_limit_error", 429)],
+)
+async def test_an_error_inside_the_stream_is_as_retryable_as_its_status(
+    kind, status, wire_server, monkeypatch
+):
+    """Once a stream is open the HTTP status is 200 whatever goes wrong next. Read literally,
+    an overloaded model looked like a rejected request and failed the run on the spot."""
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        error = {"type": "error", "error": {"type": kind, "message": "try again"}}
+        opened = _reply(body)[1].split("\n\n")[0]
+        return 200, f"{opened}\n\nevent: error\ndata: {json.dumps(error)}\n\n"
+
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", wire_server(reply).url)
+    provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6")
+
+    with pytest.raises(ProviderError) as caught:
+        await provider.complete(CanonicalRequest(messages=[text("user", "hi")], max_tokens=16))
+
+    assert (caught.value.retryable, caught.value.status) == (True, status)
+
+
+async def test_a_stream_that_goes_silent_is_retryable(wire_server, monkeypatch):
+    def stalls(body: dict[str, Any]) -> tuple[int, Any]:
+        opened = _reply(body)[1].split("\n\n")[0]
+
+        def events():
+            yield opened + "\n\n"
+            time.sleep(0.8)
+            yield opened + "\n\n"
+
+        return 200, events()
+
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", wire_server(stalls).url)
+    provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6", timeout=0.3)
+
+    with pytest.raises(ProviderError) as caught:
+        await provider.complete(CanonicalRequest(messages=[text("user", "hi")], max_tokens=16))
+
+    assert caught.value.retryable
+    assert str(caught.value), "httpx leaves this one blank"
