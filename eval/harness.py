@@ -12,6 +12,7 @@ import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -344,6 +345,7 @@ class BaselineResult:
     usage_total: dict[str, Usage]
     cost_usd: float
     duration_ms: int
+    stop_reason: str = ""  # an empty or broken answer may be a refusal or a length limit
 
 
 def _extract_text(resp: CanonicalResponse) -> str:
@@ -438,10 +440,15 @@ def _score_reference(
         repo = Path(tmp, "repo")
         grade.mkdir()
         repo.mkdir()
-        for rel, body in (repo_files or {"solution.py": code}).items():
-            target = repo / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(body, encoding="utf-8")
+        try:
+            for rel, body in (repo_files or {"solution.py": code}).items():
+                target = repo / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(body, encoding="utf-8")
+        except (OSError, ValueError):
+            # Only the model's paths can do this, such as one file named as the folder of
+            # another. No project can hold that answer, so it is wrong, not unmeasured.
+            return (0.0, True)
         Path(grade, "reference_runner.py").write_text(runner_src, encoding="utf-8")
         Path(grade, "_solution_server.py").write_text(
             _solution_server_src(SCORE_CPU_S), encoding="utf-8"
@@ -628,6 +635,7 @@ async def run_baseline(
         usage_total=meter.totals(),
         cost_usd=meter.cost_usd(registry),
         duration_ms=duration_ms,
+        stop_reason=resp.stop_reason,
     )
 
 
@@ -661,17 +669,19 @@ _SANDBOX_SCRATCH = frozenset({"_snippet.py"})
 
 
 class _Recording:
-    """A tool that notes it was called, then delegates untouched."""
+    """A tool that notes each call and its result, then delegates untouched."""
 
-    def __init__(self, inner: Any, log: list[str]) -> None:
+    def __init__(self, inner: Any, log: list[dict[str, Any]]) -> None:
         self._inner = inner
         self._log = log
         self.name = inner.name
         self.spec = inner.spec
 
-    async def run(self, *args: Any, **kwargs: Any) -> Any:
-        self._log.append(self.name)
-        return await self._inner.run(*args, **kwargs)
+    async def run(self, args: dict[str, Any]) -> str:
+        call = {"tool": self.name, "input": args, "result": None}
+        self._log.append(call)  # first, because a call that is cut off was made too
+        call["result"] = result = await self._inner.run(args)
+        return result
 
 
 def _collect_workspace_repo(ws: Path) -> dict[str, str]:
@@ -715,7 +725,7 @@ class AgenticArmResult:
     duration_ms: int
     # Non-None bila loop agentic gagal terminal (ProviderError: infra/auth/network
     # ATAU loop-exhausted/over-budget). Membedakan "arm gagal dijalankan" dari
-    # "solusi benar-benar buruk (0.0)"; disurface ke report agar verdict tak bias.
+    # "solusi benar-benar buruk (0.0)"; disurface ke report agar perbandingan tak bias.
     error: str | None = None
     # Tool names the loop actually invoked. Empty means the model answered without
     # touching a tool — legitimate here, but worth seeing next to the score.
@@ -723,6 +733,8 @@ class AgenticArmResult:
     # The working tree read back from the workspace, for a repo goal. None for a
     # single-file goal, where `solution_code` is the whole answer.
     repo_files: dict[str, str] | None = None
+    final_text: str = ""
+    calls: tuple[dict[str, Any], ...] = ()
 
 
 def _scan_workspace(ws: Path) -> tuple[bool, bool]:
@@ -778,7 +790,7 @@ async def run_agentic_single(
         # raises and its own record is lost, so `tools_used` came back empty for a run
         # that had made thirteen tool calls. That is a harness that lies precisely when
         # something has gone wrong, which is when it is being read.
-        invoked: list[str] = []
+        invoked: list[dict[str, Any]] = []
         tools = {"run_python": _Recording(RunPythonTool(sandbox_for(ws)), invoked)}
         suffix = _AGENTIC_SUFFIX if repo is None else _AGENTIC_REPO_SUFFIX
         req = CanonicalRequest(
@@ -796,14 +808,14 @@ async def run_agentic_single(
             res = await worker.run(req, model_id, tools, required_tools=frozenset())
             final_text = res.final_text
             usage_total = res.usage_total
-            tools_used = res.tools_used or tuple(dict.fromkeys(invoked))
+            tools_used = res.tools_used or tuple(dict.fromkeys(c["tool"] for c in invoked))
         except (ProviderError, CapabilityUnavailableError) as exc:
             # Jangan telan diam-diam: catat sebab. Solusi di disk (bila model sempat
             # menulisnya sebelum gagal) tetap dinilai; kalau tak ada, error yang
             # disurface membedakan kegagalan arm dari solusi 0.0 sungguhan.
             final_text = ""
             usage_total = meter.totals()
-            tools_used = tuple(dict.fromkeys(invoked))
+            tools_used = tuple(dict.fromkeys(c["tool"] for c in invoked))
             error = f"{type(exc).__name__}: {exc}"
         repo_files: dict[str, str] | None = None
         if repo is not None:
@@ -830,6 +842,8 @@ async def run_agentic_single(
         duration_ms=duration_ms,
         error=error,
         tools_used=tuple(tools_used),
+        final_text=final_text,
+        calls=tuple(invoked),
     )
 
 
@@ -909,16 +923,13 @@ def compare(
 
 
 def compare_arms(arms: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """N-way: winner = composite tertinggi; seri komposit -> termurah; masih seri -> "tie"."""
+    """N-way: the winner is the arm with the highest composite, and equal bests are a tie.
+
+    Until 2027 the cheapest of them won. Cost has its own line in the report; here it turned
+    a table of equal scores into a victory."""
     best = max(a["composite"] for a in arms.values())
-    top = [name for name, a in arms.items() if a["composite"] == best]
-    if len(top) == 1:
-        winner = top[0]
-    else:
-        cheapest = min(arms[name]["cost"] for name in top)
-        cheap_top = [name for name in top if arms[name]["cost"] == cheapest]
-        winner = cheap_top[0] if len(cheap_top) == 1 else "tie"
-    return {"arms": arms, "winner": winner}
+    top = [name for name, a in arms.items() if best - a["composite"] < 1e-9]
+    return {"arms": arms, "winner": top[0] if len(top) == 1 else "tie"}
 
 
 def mean_scores(scores: list[dict[str, float]]) -> dict[str, float]:
@@ -981,6 +992,20 @@ def _tokens(runs: Sequence[Any]) -> dict[str, int]:
     }
 
 
+def _grade(
+    row: dict[str, Any],
+    grade: Callable[[], dict[str, float]],
+    record: Callable[[dict[str, Any]], None] | None,
+) -> dict[str, float]:
+    """Grade one answer, and hand it over even if that fails: it has been paid for."""
+    try:
+        row["score"] = score = grade()
+        return score
+    finally:
+        if record is not None:
+            record(row)
+
+
 async def run_suite(
     suite: list[EvalTask],
     make_runtime: Callable[[], Runtime],
@@ -992,7 +1017,7 @@ async def run_suite(
     guard: Guard | None = None,
     record: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """3-arm: baseline / orchestration / agentic-single (k×/goal), agregat verdict.
+    """3-arm: baseline / orchestration / agentic-single (k×/goal), plus the totals.
 
     Tiap goal dinilai runner tersembunyinya sendiri (t.reference_test); isolasi
     subprocess score_code tak berubah. Arm agentic memakai baseline_provider +
@@ -1000,15 +1025,12 @@ async def run_suite(
 
         {"per_goal": [{"id", "winner", "arms",
                        "scores": {baseline, orchestration, agentic}}],
-         "aggregate": {"wins": {..}, "ties", "cost_total": {..},
-                       "any_estimated", "verdict"}}
-
-    Verdict overall = mayoritas goal; seri -> "tie".
+         "aggregate": {"wins": {..}, "ties", "cost_total": {..}, "any_estimated"}}
 
     ``guard`` is the one the providers are wrapped in. An iteration in which it lost a call
     is listed under ``aggregate.void`` and not scored: an outage says nothing about an arm.
-    ``record`` receives every arm's full output as soon as it is graded, void or not,
-    because it has been paid for."""
+    ``record`` receives every arm's full output before the next arm starts. Whether the
+    iteration is void is only known at its end, so that is in ``aggregate.void`` alone."""
     per_goal: list[dict[str, Any]] = []
     void: list[dict[str, Any]] = []
     for t in suite:
@@ -1022,36 +1044,35 @@ async def run_suite(
         for i in range(k):
             lost = guard.lost if guard is not None else []
             lost.clear()
+            row = {"goal": t.id, "run": i}
             try:
                 b_run = await run_baseline(t.goal, baseline_provider, model_id, registry)
+                b_score = _grade(
+                    {**row, "arm": "baseline", "result": asdict(b_run)},
+                    partial(score_task, b_run.output, t.reference_test, t.repo),
+                    record,
+                )
+                before = guard.cut_off if guard is not None else 0
                 o_run = await run_orchestration(t.goal, make_runtime())
+                cut_off = guard.cut_off - before if guard is not None else 0
+                o_score = _grade(
+                    {**row, "arm": "orchestration", "cut_off": cut_off, "result": asdict(o_run)},
+                    partial(score_task, o_run.final or "", t.reference_test, t.repo),
+                    record,
+                )
                 a_run = await run_agentic_single(
                     t.goal, baseline_provider, model_id, registry, t.repo
+                )
+                a_score = _grade(
+                    {**row, "arm": "agentic", "result": asdict(a_run)},
+                    partial(score_agentic, a_run, t.reference_test, t.repo),
+                    record,
                 )
             except ProviderError:
                 if not lost:
                     raise
                 void.append({"goal": t.id, "run": i, "reason": lost[0]})
                 continue
-            b_score = score_task(b_run.output, t.reference_test, t.repo)
-            o_score = score_task(o_run.final or "", t.reference_test, t.repo)
-            a_score = score_agentic(a_run, t.reference_test, t.repo)
-            if record is not None:
-                for arm, run, score in (
-                    ("baseline", b_run, b_score),
-                    ("orchestration", o_run, o_score),
-                    ("agentic", a_run, a_score),
-                ):
-                    record(
-                        {
-                            "goal": t.id,
-                            "run": i,
-                            "arm": arm,
-                            "void": bool(lost),
-                            "score": score,
-                            "result": asdict(run),
-                        }
-                    )
             if lost:
                 void.append({"goal": t.id, "run": i, "reason": lost[0]})
                 continue
@@ -1161,16 +1182,13 @@ def aggregate(per_goal: list[dict[str, Any]], void: list[dict[str, Any]]) -> dic
     cost_total = {n: sum(g["arms"][n]["cost"] for g in per_goal) for n in names}
     any_estimated = any(g["arms"][n]["estimated"] for g in per_goal for n in names)
     # Total iterasi agentic yang gagal terminal: bila > 0, sebagian skor 0.0 arm
-    # agentic bisa jadi infra/provider, bukan kapabilitas — verdict harus dibaca hati2.
+    # agentic bisa jadi infra/provider, bukan kapabilitas.
     agentic_errors = sum(g["arms"]["agentic"].get("errors", 0) for g in per_goal)
     # Goal yang TAK SATU arm pun terukur (tak ada hasil ber-nonce tepercaya) = sinyal
     # kuat runner referensi-nya rusak (H2): skor 0.0-nya artefak harness, bukan solusi.
     unmeasured_goals = [
         g["id"] for g in per_goal if not any(g["arms"][n].get("measured", True) for n in names)
     ]
-    best = max(wins.values())
-    leaders = [n for n in names if wins[n] == best]
-    verdict = leaders[0] if len(leaders) == 1 else "tie"
     return {
         "wins": wins,
         "ties": ties,
@@ -1178,7 +1196,6 @@ def aggregate(per_goal: list[dict[str, Any]], void: list[dict[str, Any]]) -> dic
         "any_estimated": any_estimated,
         "agentic_errors": agentic_errors,
         "unmeasured_goals": unmeasured_goals,
-        "verdict": verdict,
         # Comparisons that could not be made, with the reason. Not in any number above.
         "void": void,
     }

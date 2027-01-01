@@ -6,6 +6,7 @@ from eval.harness import run_agentic_single, run_orchestration, run_suite
 from eval.tasks import EVAL_SUITE
 
 from eval import guard as guard_module
+from eval import harness
 from volante.breaker import BREAKER
 from volante.providers.base import ProviderError
 from volante.providers.fake import FakeProvider
@@ -33,7 +34,7 @@ WEAK = ""
 
 SCORE_KEYS = {"code", "has_tests", "has_readme", "composite"}
 ARM_NAMES = {"baseline", "orchestration", "agentic"}
-AGG_KEYS = {"wins", "ties", "cost_total", "any_estimated", "verdict"}
+AGG_KEYS = {"wins", "ties", "cost_total", "any_estimated"}
 
 # Kode tool agentic: HANYA menulis solution.py rusak -> skor 0.
 _A_WEAK_CODE = "open('solution.py','w').write('def f():\\n    return 1\\n')\n"
@@ -117,7 +118,7 @@ def _factory(final_for, *, estimated: bool = False):
     return make_runtime, calls
 
 
-async def test_run_suite_shape_and_orchestration_verdict():
+async def test_run_suite_shape_when_orchestration_is_best():
     make_runtime, _ = _factory(lambda goal: STRONG)
     provider = FakeProvider(
         responses=(
@@ -145,11 +146,10 @@ async def test_run_suite_shape_and_orchestration_verdict():
     assert set(agg["cost_total"]) == ARM_NAMES
     assert agg["cost_total"]["orchestration"] == pytest.approx(2 * ORCH_COST_EACH)
     assert agg["cost_total"]["baseline"] == pytest.approx(2 * BASE_COST_EACH)
-    assert agg["verdict"] == "orchestration"
     assert agg["any_estimated"] is False
 
 
-async def test_run_suite_agentic_majority_verdict():
+async def test_run_suite_counts_the_goals_an_arm_is_best_on():
     # baseline & orchestration lemah; agentic sebagian benar -> agentic menang.
     make_runtime, _ = _factory(lambda goal: WEAK)
     provider = FakeProvider(
@@ -164,10 +164,9 @@ async def test_run_suite_agentic_majority_verdict():
     assert agg["wins"]["agentic"] == 2
     assert agg["wins"]["orchestration"] == 0
     assert agg["wins"]["baseline"] == 0
-    assert agg["verdict"] == "agentic"
 
 
-async def test_run_suite_tie_verdict_on_split():
+async def test_run_suite_when_each_goal_has_another_best_arm():
     # slugify: orch STRONG -> orch menang; roman: orch lemah, agentic MID -> agentic.
     make_runtime, _ = _factory(lambda goal: STRONG if "slugify" in goal else WEAK)
     provider = FakeProvider(
@@ -182,7 +181,6 @@ async def test_run_suite_tie_verdict_on_split():
     assert agg["wins"]["orchestration"] == 1
     assert agg["wins"]["agentic"] == 1
     assert agg["wins"]["baseline"] == 0
-    assert agg["verdict"] == "tie"
 
 
 async def test_run_suite_respects_k():
@@ -249,13 +247,19 @@ async def test_an_outage_is_reported_and_never_scored(monkeypatch):
 
 
 async def test_every_paid_answer_is_handed_over_as_it_arrives():
-    make_runtime, _ = _factory(lambda goal: STRONG)
+    """Not after the repeat: stopping it in the last arm would lose the two before."""
     provider = FakeProvider(responses=[_text_resp("an answer"), *_agentic(_A_MID_CODE)])
     rows: list[dict] = []
+    handed_over: list[str] = []
+
+    class _Looks(_StubRuntime):
+        async def aexecute(self, goal: str) -> RunResult:
+            handed_over.extend(row["arm"] for row in rows)
+            return await super().aexecute(goal)
 
     result = await run_suite(
         EVAL_SUITE[:1],
-        make_runtime,
+        lambda: _Looks(lambda goal: STRONG),
         provider,
         "strong-model",
         _registry(),
@@ -263,10 +267,11 @@ async def test_every_paid_answer_is_handed_over_as_it_arrives():
         record=rows.append,
     )
 
-    assert [(r["goal"], r["run"], r["arm"], r["void"]) for r in rows] == [
-        ("slugify", 0, "baseline", False),
-        ("slugify", 0, "orchestration", False),
-        ("slugify", 0, "agentic", False),
+    assert handed_over == ["baseline"]
+    assert [(r["goal"], r["run"], r["arm"]) for r in rows] == [
+        ("slugify", 0, "baseline"),
+        ("slugify", 0, "orchestration"),
+        ("slugify", 0, "agentic"),
     ]
     assert rows[0]["result"]["output"] == "an answer"
     assert rows[1]["result"]["final"] == STRONG
@@ -276,6 +281,55 @@ async def test_every_paid_answer_is_handed_over_as_it_arrives():
     assert arms["baseline"]["tokens"] == {"in": 10, "out": 20}
     assert arms["orchestration"]["tokens"] == {"in": 50, "out": 80}
     assert arms["agentic"]["tokens"] == {"in": 20, "out": 40}
+
+
+async def test_a_crash_in_grading_does_not_lose_the_answer(monkeypatch):
+    def _crash(*args):
+        raise RuntimeError("a bug in the scorer")
+
+    monkeypatch.setattr(harness, "score_task", _crash)
+    make_runtime, _ = _factory(lambda goal: STRONG)
+    provider = FakeProvider(responses=[_text_resp("an answer")])
+    rows: list[dict] = []
+
+    with pytest.raises(RuntimeError, match="a bug in the scorer"):
+        await run_suite(
+            EVAL_SUITE[:1],
+            make_runtime,
+            provider,
+            "strong-model",
+            _registry(),
+            k=1,
+            record=rows.append,
+        )
+
+    assert [row["result"]["output"] for row in rows] == ["an answer"]
+
+
+async def test_a_row_counts_the_calls_that_the_engine_cut_off():
+    """They are billed without a usage figure, so the cost of that run is too low."""
+    guard = Guard(_registry())
+
+    class _CutOff(_StubRuntime):
+        async def aexecute(self, goal: str) -> RunResult:
+            guard.cut_off += 2
+            return await super().aexecute(goal)
+
+    provider = FakeProvider(responses=[_text_resp(WEAK), *_agentic(_A_WEAK_CODE)] * 2)
+    rows: list[dict] = []
+
+    await run_suite(
+        EVAL_SUITE[:1],
+        lambda: _CutOff(lambda goal: STRONG),
+        provider,
+        "strong-model",
+        _registry(),
+        k=2,
+        guard=guard,
+        record=rows.append,
+    )
+
+    assert [row["cut_off"] for row in rows if row["arm"] == "orchestration"] == [2, 2]
 
 
 async def test_a_failed_orchestration_says_why():

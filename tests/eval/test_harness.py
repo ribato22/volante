@@ -16,7 +16,7 @@ from eval.harness import (
     score_code,
     score_task,
 )
-from eval.tasks import REFERENCE_TEST, SLUGIFY_GOAL
+from eval.tasks import REFERENCE_TEST, SLUGIFY_GOAL, RepoSpec
 
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
@@ -564,6 +564,7 @@ async def test_run_baseline_returns_baseline_result():
     # 120/1000*0.003 + 240/1000*0.015 = 0.00036 + 0.0036
     assert result.cost_usd == pytest.approx(0.00396)
     assert result.duration_ms >= 0
+    assert result.stop_reason == "end_turn"
     assert score_code(result.output, REFERENCE_TEST) == 1.0
 
 
@@ -851,6 +852,21 @@ def test_a_repo_file_cannot_overwrite_the_grading_machinery() -> None:
 
     assert set(files) == {"app/ok.py"}
     assert len(report.refused_paths) == 2
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [["money.py/x.py"], ["pkg/a.py", "pkg"], ["a" * 300 + ".py"]],
+    ids=["a file used as a folder", "a folder used as a file", "a name too long"],
+)
+def test_an_answer_whose_files_cannot_be_written_scores_zero(paths) -> None:
+    """It raised, and that ended the suite and lost the results already paid for."""
+    answer = "\n".join(f"{FENCE}python\n# path: {p}\nx = 1\n{FENCE}" for p in paths)
+    repo = RepoSpec(starting_files=(("money.py", "x = 0\n"),))
+
+    score = score_task(answer, REFERENCE_TEST, repo)
+
+    assert (score["code"], score["measured"]) == (0.0, True)
 
 
 def test_an_unlabelled_answer_is_reported_rather_than_scored_zero_in_silence() -> None:

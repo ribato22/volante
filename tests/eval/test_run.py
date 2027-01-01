@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
+import socket
 from pathlib import Path
 
 import eval.run as run
 import pytest
 from eval.run import format_report
 
-from eval import calibrate_models, harness
+from eval import calibrate_models, guard, harness
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
 from volante.router import Router
+from volante.runtime import Runtime
 from volante.types import CanonicalResponse, ModelInfo, RunResult, Task, TextBlock, Usage
 
 _ARM_NAMES = ("baseline", "orchestration", "agentic")
@@ -53,9 +56,7 @@ def _per_goal(
     }
 
 
-def _result(
-    per_goal: list[dict], *, verdict: str = "orchestration", any_estimated: bool = False
-) -> dict:
+def _result(per_goal: list[dict], *, any_estimated: bool = False) -> dict:
     wins = {n: sum(1 for g in per_goal if g["winner"] == n) for n in _ARM_NAMES}
     ties = sum(1 for g in per_goal if g["winner"] == "tie")
     cost_total = {n: sum(g["arms"][n]["cost"] for g in per_goal) for n in _ARM_NAMES}
@@ -66,14 +67,13 @@ def _result(
             "ties": ties,
             "cost_total": cost_total,
             "any_estimated": any_estimated,
-            "verdict": verdict,
         },
     }
 
 
 def test_format_report_lists_every_goal_id():
     per = [_per_goal("slugify"), _per_goal("roman", winner="baseline")]
-    report = format_report(_result(per, verdict="tie"))
+    report = format_report(_result(per))
     assert "slugify" in report
     assert "roman" in report
 
@@ -90,11 +90,16 @@ def test_format_report_returns_str():
     assert report.strip() != ""
 
 
-def test_format_report_has_verdict_line_with_value():
-    report = format_report(_result([_per_goal("slugify")], verdict="agentic"))
-    verdict_lines = [ln for ln in report.splitlines() if "VERDICT:" in ln]
-    assert len(verdict_lines) == 1
-    assert "AGENTIC" in verdict_lines[0].upper()
+def test_format_report_gives_the_mean_of_each_arm():
+    per = [_per_goal("slugify", b=1.0, o=0.5, a=0.0), _per_goal("roman", b=0.5, o=0.5, a=0.5)]
+    mean = [line.split() for line in format_report(_result(per)).splitlines() if "MEAN" in line]
+    assert mean == [["MEAN", "0.750", "0.500", "0.250"]]
+
+
+def test_format_report_when_nothing_was_measured():
+    result = _result([])
+    result["aggregate"]["void"] = [{"goal": "roman", "run": 0, "reason": "Overloaded"}]
+    assert "NOT MEASURED: goal(s) [roman]" in format_report(result)
 
 
 def test_format_report_mentions_estimated_when_flagged():
@@ -383,17 +388,18 @@ def test_eval_refuses_windows_before_paying(monkeypatch) -> None:
         calibrate_models.main(["--models", "a,b"])
 
 
-def test_format_report_says_what_was_not_measured() -> None:
+def test_format_report_tells_a_lost_repeat_from_a_goal_without_any() -> None:
     result = _result([_per_goal("slugify")])
     result["aggregate"]["void"] = [
+        {"goal": "slugify", "run": 2, "reason": "Overloaded"},
         {"goal": "roman", "run": 0, "reason": "cost cap reached: $1.00 of $1.00"},
         {"goal": "calc", "run": 0, "reason": "cost cap reached: $1.00 of $1.00"},
     ]
 
     report = format_report(result)
 
-    assert "NOT MEASURED: 2" in report
-    assert "roman" in report and "calc" in report and "cost cap reached" in report
+    assert "LOST: 3 repeat(s), on [calc, roman, slugify]. First reason: Overloaded" in report
+    assert "NOT MEASURED: goal(s) [calc, roman]" in report
 
 
 def test_format_report_says_when_orchestration_gave_no_answer() -> None:
@@ -416,8 +422,12 @@ def test_a_published_table_can_be_rebuilt_without_paying(capsys, monkeypatch) ->
 
     out = capsys.readouterr().out
     assert "-0.034  [95% CI -0.113, +0.045]  n=6 GOALS" in out
-    assert "better on 0 goals, equal on 4, worse on 2" in out  # "wins" also counts the cheaper
+    assert "better on 0 goals, equal on 4, worse on 2" in out
     assert "agentic - baseline" in out
+    # The file says "baseline" for the equal ones too: a tie went to the cheaper arm then.
+    saved = json.loads((ARTIFACTS / "results-wide-fair.json").read_text(encoding="utf-8"))
+    assert saved["result"]["aggregate"]["ties"] == 0
+    assert "ties=4" in out
 
 
 def test_a_suite_split_over_two_runs_reads_as_one(capsys, tmp_path) -> None:
@@ -482,7 +492,69 @@ def test_main_stops_at_the_cap_and_keeps_the_goals_it_finished(paid, tmp_path, c
     artifact = json.loads(out.read_text(encoding="utf-8"))
     assert [g["id"] for g in artifact["result"]["per_goal"]] == ["slugify"]
     assert len(artifact["result"]["aggregate"]["void"]) == 8
-    assert "NOT MEASURED: 8" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "LOST: 8 repeat(s)" in printed
+    assert "spent: $0.0240" in printed
+
+
+def test_main_has_saved_the_finished_goals_when_a_later_one_crashes(
+    paid, tmp_path, monkeypatch
+) -> None:
+    out = tmp_path / "r.json"
+    answers = iter([RunResult("success", "done", {}, None, cost_usd=0.5)])
+
+    class _Runtime:
+        async def aexecute(self, goal: str) -> RunResult:
+            return next(answers)
+
+    monkeypatch.setattr(run, "make_runtime_factory", lambda *args, **kwargs: _Runtime)
+
+    with pytest.raises(RuntimeError):  # what a coroutine makes of the StopIteration
+        asyncio.run(run.main(["--k", "1", "--json", str(out)]))
+
+    artifact = json.loads(out.read_text(encoding="utf-8"))
+    assert [g["id"] for g in artifact["result"]["per_goal"]] == ["slugify"]
+    assert artifact["suite"][:2] == ["slugify", "roman"]
+
+
+def test_the_bill_covers_every_file_and_names_what_it_misses(paid, tmp_path, capsys) -> None:
+    files = []
+    for n, goal in enumerate(("slugify", "roman")):
+        files.append(tmp_path / f"{n}.json")
+        asyncio.run(run.main(["--goal", goal, "--k", "1", "--json", str(files[n])]))
+    artifact = json.loads(files[1].read_text(encoding="utf-8"))
+    artifact["calls_cut_off"] = 3
+    files[1].write_text(json.dumps(artifact), encoding="utf-8")
+    capsys.readouterr()
+
+    asyncio.run(run.main(["--report", *map(str, files)]))
+
+    printed = capsys.readouterr().out
+    assert "spent: $0.0480" in printed
+    assert "3 call(s) cut off by the engine's time limit" in printed
+
+
+def test_a_connection_that_stays_silent_is_a_lost_call(monkeypatch, tmp_path) -> None:
+    """Both limits were 120 s. In a worker's call the engine's came first, so an outage that
+    sends no error was scored 0.0, and only for orchestration."""
+    engine_limit = inspect.signature(Runtime).parameters["call_timeout"].default
+    assert getattr(run, "SILENCE_TIMEOUT_S", engine_limit) < engine_limit
+    _clear_provider_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
+    monkeypatch.setattr(run, "require_posix", harness.require_posix)
+    monkeypatch.setattr(run, "SILENCE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(guard, "RETRY_WAITS_S", ())
+    out = tmp_path / "r.json"
+
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{silent.getsockname()[1]}")
+        args = ["--goal", "roman", "--k", "1", "--json", str(out)]
+        asyncio.run(asyncio.wait_for(run.main(args), timeout=20))
+
+    result = json.loads(out.read_text(encoding="utf-8"))["result"]
+    assert [v["goal"] for v in result["aggregate"]["void"]] == ["roman"]
+    assert result["per_goal"] == []
 
 
 def test_main_never_overwrites_a_paid_run(paid, tmp_path) -> None:

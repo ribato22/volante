@@ -17,11 +17,12 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from eval.guard import Guard
-from eval.harness import EVAL_K, aggregate, require_posix, run_suite
+from eval.harness import EVAL_K, aggregate, compare_arms, require_posix, run_suite
 from eval.tasks import EVAL_SUITE
 
 from volante import __version__
@@ -31,6 +32,13 @@ from volante.bootstrap import (
     build_providers_from_env,
     make_runtime_factory,
 )
+from volante.providers.anthropic import AnthropicProvider
+
+# How long Claude's connection may be silent. It has to end before the 120 s that the engine
+# gives a worker's call: at the same time the engine's limit comes first, and an outage that
+# sends no error is scored as a failure of orchestration. Much less would end healthy calls,
+# because the API holds a tool's argument back until all of it is written.
+SILENCE_TIMEOUT_S = 110.0
 
 
 def _pooled_delta(per_goal: list[dict], key: str) -> str | None:
@@ -107,7 +115,10 @@ def _pooled_delta(per_goal: list[dict], key: str) -> str | None:
 
 
 def format_report(result: dict) -> str:
-    """Render hasil run_suite 3-arm jadi tabel per-goal + agregat + baris VERDICT.
+    """Render hasil run_suite 3-arm jadi tabel per-goal + agregat.
+
+    There is no overall verdict: the plurality of goals said "BASELINE" about equal scores.
+    The two intervals are the result.
 
     Kolom composite per arm (baseline/orchestration/agentic) diambil dari
     g["scores"][arm]["composite"]; pemenang per goal dari g["winner"]. Bila
@@ -127,6 +138,12 @@ def format_report(result: dict) -> str:
             f"{s['agentic']['composite']:>7.2f}"
         )
     lines.append("-" * len(header))
+    if per_goal:
+        means = (
+            sum(g["scores"][arm]["composite"] for g in per_goal) / len(per_goal)
+            for arm in ("baseline", "orchestration", "agentic")
+        )
+        lines.append(f"{'MEAN':<34}" + "".join(f"{mean:>7.3f}" for mean in means))
     wins = agg["wins"]
     lines.append(
         f"wins: baseline={wins['baseline']}  "
@@ -139,11 +156,9 @@ def format_report(result: dict) -> str:
         f"orchestration ${cost['orchestration']:.6f}  "
         f"agentic ${cost['agentic']:.6f}"
     )
-    lines.append(f"VERDICT: {str(agg['verdict']).upper()}")
 
-    # The verdict counts goals; it says nothing about whether any single difference is
-    # real. Three numbers published from this harness had to be corrected downward
-    # because a point estimate read as a finding, so the interval now travels with it.
+    # Three numbers published from this harness had to be corrected downward because a
+    # point estimate read as a finding, so the interval now travels with it.
     for arm in ("orchestration", "agentic"):
         pooled = _pooled_delta(per_goal, f"{arm}_vs_baseline")
         if pooled is not None:
@@ -157,11 +172,14 @@ def format_report(result: dict) -> str:
         )
     void = agg.get("void", [])
     if void:
-        goals = ", ".join(sorted({v["goal"] for v in void}))
+        goals = {v["goal"] for v in void}
         lines.append(
-            f"NOT MEASURED: {len(void)} comparison(s), on [{goals}]. "
+            f"LOST: {len(void)} repeat(s), on [{', '.join(sorted(goals))}]. "
             f"First reason: {void[0]['reason']}"
         )
+        missing = sorted(goals - {g["id"] for g in per_goal})
+        if missing:
+            lines.append(f"NOT MEASURED: goal(s) [{', '.join(missing)}]: every repeat was lost.")
     unanswered = [g["arms"]["orchestration"] for g in per_goal]
     unanswered = [arm for arm in unanswered if arm.get("errors")]
     if unanswered:
@@ -174,7 +192,7 @@ def format_report(result: dict) -> str:
         lines.append(
             f"WARNING: agentic arm failed {agentic_errors} run(s) with a terminal "
             "error (infra/provider or loop-exhausted); its 0.0 scores may reflect "
-            "failure, not capability — do not read the verdict as a capability result."
+            "failure, not capability — do not read them as a capability result."
         )
     unmeasured = agg.get("unmeasured_goals", [])
     if unmeasured:
@@ -183,20 +201,30 @@ def format_report(result: dict) -> str:
             f"WARNING: goal(s) [{joined}] produced NO trusted result on ANY arm — "
             "the reference runner likely crashed/emitted nothing (a broken scorer, "
             "not a real 0.0). These scores are harness artifacts; fix the runner "
-            "before trusting the verdict."
+            "before trusting the table."
         )
     return "\n".join(lines)
 
 
-def _merge(paths: list[str]) -> dict[str, Any]:
-    """Several artifacts as one result, because one suite can be split over processes."""
-    artifacts = [json.loads(Path(path).read_text(encoding="utf-8")) for path in paths]
+def _report(artifacts: list[dict[str, Any]]) -> str:
+    """Several artifacts as one table, because one suite can be split over processes."""
     per_goal = [goal for a in artifacts for goal in a["result"]["per_goal"]]
     models = {a["planner_model_id"] for a in artifacts}
     if len(models) > 1 or len({goal["id"] for goal in per_goal}) < len(per_goal):
         raise SystemExit("--report needs artifacts of one model, with each goal once")
+    for goal in per_goal:
+        goal["winner"] = compare_arms(goal["arms"])["winner"]  # old files gave a tie to the cheaper
     void = [v for a in artifacts for v in a["result"]["aggregate"].get("void", [])]
-    return {"per_goal": per_goal, "aggregate": aggregate(per_goal, void)}
+    lines = [format_report({"per_goal": per_goal, "aggregate": aggregate(per_goal, void)})]
+    if all("spent_usd" in a for a in artifacts):
+        lines.append(f"spent: ${sum(a['spent_usd'] for a in artifacts):.4f}, lost repeats included")
+        cut_off = sum(a["calls_cut_off"] for a in artifacts)
+        if cut_off:
+            lines.append(
+                f"NOTE: {cut_off} call(s) cut off by the engine's time limit. They are billed, "
+                "but sent no usage back, so every cost here leaves them out."
+            )
+    return "\n".join(lines)
 
 
 async def main(argv: list[str] | None = None) -> None:
@@ -213,8 +241,9 @@ async def main(argv: list[str] | None = None) -> None:
         help=(
             "also write the complete result as JSON — a self-describing artifact "
             "(models, k, per-goal scores, costs) so a published number can be traced "
-            "back to the run that produced it. Every arm's full output goes to the same "
-            "name with .runs.jsonl as it arrives. Neither file is ever overwritten"
+            "back to the run that produced it. It is saved after every goal, and every "
+            "arm's full output goes to the same name with .runs.jsonl as it arrives. A file "
+            "that exists already is never overwritten"
         ),
     )
     parser.add_argument(
@@ -276,7 +305,7 @@ async def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.report:
-        print(format_report(_merge(args.report)))
+        print(_report([json.loads(Path(p).read_text(encoding="utf-8")) for p in args.report]))
         return
     if args.k < 1:
         raise SystemExit("--k must be at least 1")
@@ -323,23 +352,27 @@ async def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"eval needs a code-execution sandbox: {reason}")
 
     registry, providers, model_id = build_providers_from_env()
+    for provider in providers.values():
+        if isinstance(provider, AnthropicProvider):
+            provider._client = provider._client.with_options(timeout=SILENCE_TIMEOUT_S)
     guard = Guard(registry, max_usd=args.max_cost_usd)
     providers = guard.wrap(providers)
     make_runtime = make_runtime_factory(registry, providers, model_id, synthesis=args.synthesis)
-    result = await run_suite(
-        suite,
-        make_runtime,
-        providers[model_id],
-        model_id,
-        registry,
-        k=args.k,
-        guard=guard,
-        record=record,
-    )
-    print(format_report(result))
-    if artifact_path is not None:
-        from datetime import UTC, datetime
-
+    per_goal: list[dict[str, Any]] = []
+    void: list[dict[str, Any]] = []
+    for task in suite:
+        part = await run_suite(
+            [task],
+            make_runtime,
+            providers[model_id],
+            model_id,
+            registry,
+            k=args.k,
+            guard=guard,
+            record=record,
+        )
+        per_goal += part["per_goal"]
+        void += part["aggregate"]["void"]
         artifact = {
             "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
             "volante_version": __version__,
@@ -359,12 +392,15 @@ async def main(argv: list[str] | None = None) -> None:
             "suite_name": args.suite,
             "synthesis": args.synthesis,
             "suite": [t.id for t in suite],
-            "result": result,
+            "result": {"per_goal": per_goal, "aggregate": aggregate(per_goal, void)},
         }
-        artifact_path.parent.mkdir(parents=True, exist_ok=True)
-        artifact_path.write_text(
-            json.dumps(artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        if artifact_path is not None:  # after every goal, so that a crash loses at most one
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_text(
+                json.dumps(artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+    print(_report([artifact]))
+    if artifact_path is not None:
         print(f"\nwrote {artifact_path} and {runs_path}")
 
 

@@ -91,6 +91,10 @@ async def test_run_agentic_single_captures_workspace() -> None:
     assert res.has_readme is True
     assert res.duration_ms >= 0
     assert res.usage_total["m1"].completion_tokens == 4  # 2 turn x 2
+    # Without these, a 0.0 cannot be told from an answer that the harness read wrongly.
+    assert res.final_text == "done"
+    assert [(call["tool"], call["input"]) for call in res.calls] == [("run_python", {"code": code})]
+    assert res.calls[0]["result"].startswith("exit=0")
 
 
 @pytest.mark.asyncio
