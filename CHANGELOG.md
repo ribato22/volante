@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
 **One model call by default on every surface, and Windows support.**
 
 ### Changed
