@@ -179,7 +179,7 @@ async def _collect_bounded_output(
     async def stop_and_settle() -> None:
         await terminate()
         try:
-            await asyncio.wait_for(completion, timeout=5.0)
+            await asyncio.wait_for(completion, timeout=_KILL_SETTLE_S)
         except (TimeoutError, asyncio.CancelledError):
             for task in tasks:
                 task.cancel()
