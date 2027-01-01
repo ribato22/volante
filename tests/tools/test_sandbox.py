@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+import signal
 from pathlib import Path
 
 import pytest
 
+from volante.tools import sandbox
 from volante.tools.sandbox import ExecResult, Sandbox
 
 posix_only = pytest.mark.skipif(
@@ -49,6 +52,22 @@ async def test_flood_output_is_bounded_and_process_is_stopped(tmp_path: Path) ->
     assert r.exit_code == -9
     assert len(r.stdout.encode()) <= limit
     assert "sandbox output truncated" in r.stdout
+
+
+@posix_only
+async def test_a_run_stopped_for_its_output_reports_the_kill(tmp_path: Path, monkeypatch) -> None:
+    """Killing can reap the child before asyncio does, and asyncio then reports 255."""
+
+    def kill_and_reap(proc: asyncio.subprocess.Process) -> None:
+        os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(proc.pid, 0)
+
+    monkeypatch.setattr(sandbox, "_killpg", kill_and_reap)
+    r = await Sandbox(tmp_path, max_output_bytes=8_192).run("while True: print('x' * 65536)")
+
+    assert r.output_limited is True
+    assert r.exit_code == -9
 
 
 @posix_only

@@ -211,7 +211,7 @@ async def _collect_bounded_output(
             return ExecResult(
                 stdout=stdout.text(),
                 stderr=stderr.text(),
-                exit_code=proc.returncode if proc.returncode is not None else -9,
+                exit_code=-9,  # not proc.returncode: asyncio reports 255 if the kill reaped it
                 timed_out=False,
                 output_limited=True,
             )
