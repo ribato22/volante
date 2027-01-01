@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS
 from volante.verify import (
     CheckReport,
     build_program,
@@ -190,7 +191,7 @@ async def test_verification_is_off_unless_asked_for() -> None:
 
 @pytest.mark.parametrize(
     ("limits", "expected"),
-    [((1_000_000, 128_000), 8_192), ((4_096, 512), 512)],
+    [((1_000_000, 128_000), PHASE_MAX_OUTPUT_TOKENS), ((4_096, 512), 512)],
     ids=["room to think", "never more than the model can write"],
 )
 async def test_the_checks_are_derived_within_a_usable_budget(limits, expected) -> None:

@@ -4,6 +4,7 @@ import pytest
 
 from volante.blackboard import Blackboard
 from volante.cost import CostMeter
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS
 from volante.providers.base import IncompleteOutputError
 from volante.providers.fake import FakeProvider
 from volante.synthesizer import Synthesizer
@@ -325,9 +326,9 @@ def _budget(bb: Blackboard, *, context_window=200_000, max_output_tokens=64_000)
 
 
 async def test_a_short_answer_still_leaves_room_to_think() -> None:
-    # The artifacts are small, but thinking counts toward the same limit and every
-    # Claude 5 model thinks, so the budget cannot be sized to the answer.
-    assert _budget(_bb_with(["a short finding", "another one"])) == 8192
+    # The artifacts are small, but thinking counts toward the same limit, and a model at
+    # its highest effort spends many thousands of tokens on it before the first word.
+    assert _budget(_bb_with(["a short finding", "another one"])) == PHASE_MAX_OUTPUT_TOKENS
 
 
 async def test_artifacts_too_large_to_carry_raise_the_budget() -> None:
@@ -339,12 +340,12 @@ async def test_artifacts_too_large_to_carry_raise_the_budget() -> None:
 
 
 async def test_the_budget_is_still_bounded_well_below_the_model_ceiling() -> None:
-    # The original guard's reason survives: a non-streaming synthesis must not be
-    # able to ask for the model's full 64k/128k output and blow the 180 s
-    # synthesis timeout after generating and billing every token.
+    # The original guard's reason survives: a synthesis must not be able to ask for the
+    # model's full 64k/128k output and blow the synthesis timeout after generating and
+    # billing every token.
     enormous = _bb_with(["x" * 400_000])
 
-    assert _budget(enormous) <= 8192
+    assert _budget(enormous) <= PHASE_MAX_OUTPUT_TOKENS < 64_000
 
 
 async def test_a_small_model_output_cap_still_wins() -> None:

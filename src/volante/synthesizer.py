@@ -130,8 +130,8 @@ class Synthesizer:
 
     def _build_prompt(self, goal: str, bb: Blackboard) -> tuple[str, str, int]:
         # Never more than the model or its context allows, and never the model's own 64k/128k
-        # ceiling: on a NON-STREAMING request that crosses the client timeout after the
-        # tokens were generated and billed.
+        # ceiling: that crosses the synthesis timeout after the tokens were generated and
+        # billed.
         output_tokens = min(
             self._max_output_tokens,
             PHASE_MAX_OUTPUT_TOKENS,

@@ -9,12 +9,16 @@ _CHARS_PER_TOKEN = 4
 
 
 # Output ceiling for the calls that write something short: the plan, the synthesis and the
-# verifier's checks. Thinking counts toward `max_tokens` and every Claude 5 model thinks
-# first, so sizing this to the answer alone (it was 2048 for the plan, 900 for the checks)
-# can leave nothing to write it with. A model's own 64k/128k limit would not finish inside
-# the providers' 120 s timeout or Runtime's 180 s synthesis deadline. Filling 8192 does, from
-# about 70 tokens a second.
-PHASE_MAX_OUTPUT_TOKENS = 8_192
+# verifier's checks. Thinking counts toward `max_tokens`, and a current model at its highest
+# effort can think for ten thousand tokens, so sizing this to the answer alone (it was 2048
+# for the plan, 900 for the checks) can leave nothing to write it with. A model's own 128k
+# limit would not finish inside PHASE_TIMEOUT_S. Filling this one does, from about 37 tokens
+# a second.
+PHASE_MAX_OUTPUT_TOKENS = 32_768
+
+# How long Runtime lets planning, one worker or the synthesis take. This ends a model that
+# keeps writing. A silent connection ends sooner, by the adapters' own limits.
+PHASE_TIMEOUT_S = 900.0
 
 # The completeness sentence is not padding, and it is not advice about how to
 # think. Measured on a six-file change: without it a worker emits the table it

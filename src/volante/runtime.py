@@ -16,7 +16,7 @@ from volante.blackboard import Blackboard
 from volante.breaker import BREAKER, note_failure, note_success
 from volante.cost import CostMeter
 from volante.direct import answer_directly
-from volante.projector import PHASE_MAX_OUTPUT_TOKENS, Projector
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS, PHASE_TIMEOUT_S, Projector
 from volante.providers.base import (
     EmptyOutputError,
     IncompleteOutputError,
@@ -100,16 +100,16 @@ class Runtime:
         registry: Registry,
         cost_meter: CostMeter,
         max_retries: int = 2,
-        call_timeout: float = 120.0,
+        call_timeout: float = PHASE_TIMEOUT_S,
         fan_out: int = 3,
         agentic_worker: AgenticWorker | None = None,
         sandbox_factory: Callable[[Path], Sandbox] | None = None,
         runs_dir: Path | None = None,
-        agentic_timeout: float = 600.0,
+        agentic_timeout: float = PHASE_TIMEOUT_S,
         tools_factory: Callable[[Path], ToolRegistry] | None = None,
         verify_answer: bool = False,
-        planning_timeout: float = 300.0,
-        synthesis_timeout: float = 180.0,
+        planning_timeout: float = PHASE_TIMEOUT_S,
+        synthesis_timeout: float = PHASE_TIMEOUT_S,
         initial_subscription_calls: int = 0,
         available_tool_names: set[str] | None = None,
         phase_providers: dict[str, LLMProvider] | None = None,
@@ -1224,7 +1224,7 @@ class Runtime:
         ``model_ids`` restricts the run, failover included, to those models. Raises
         ``NoEligibleModelError``, before any call, when none of them can take the goal.
 
-        A call may last as long as this Runtime's ``call_timeout``: 120 seconds, or as long
+        A call may last as long as this Runtime's ``call_timeout``: 15 minutes, or as long
         as the provider allows when ``make_direct_runtime_factory`` built it.
         """
         self._start_run()

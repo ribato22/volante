@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 
 import pytest
 
 from volante.agent import AgenticResult, TurnRecord
 from volante.cost import CostMeter
-from volante.projector import Projector
+from volante.projector import PHASE_MAX_OUTPUT_TOKENS, Projector
 from volante.providers.base import ProviderError
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
@@ -128,6 +129,17 @@ class _ConcurrencyProbe:
         finally:
             self.current -= 1
         return _resp("art", self.name)
+
+
+def test_a_slow_model_that_thinks_at_length_can_finish_a_phase() -> None:
+    """With 120 to 300 seconds and 8,192 tokens, orchestration failed on the clock: a current
+    model can think for ten thousand tokens, and GLM-5.3-Flash writes about 50 a second."""
+    defaults = inspect.signature(Runtime).parameters
+    phases = ("call_timeout", "planning_timeout", "synthesis_timeout", "agentic_timeout")
+    shortest = min(defaults[name].default for name in phases)
+
+    assert PHASE_MAX_OUTPUT_TOKENS >= 30_000
+    assert PHASE_MAX_OUTPUT_TOKENS / shortest <= 50, "tokens a second that the limits ask for"
 
 
 def test_execute_happy_path_dag_populates_cost_fields() -> None:

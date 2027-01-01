@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format is based on
   arm and the interval of the difference.
 
 ### Fixed
+- **Orchestration gives a model that thinks at length time to finish.** Planning, each worker and
+  the synthesis may now take 15 minutes each, and a plan or a synthesis 32,768 tokens. The limits
+  were 2 to 10 minutes and 8,192 tokens. Current models think before they answer, some for more
+  than ten thousand tokens, and were cut off and billed.
 - **Claude keeps its reasoning between tool calls.** In agentic tasks, Volante sent Claude's turns
   back without their thinking blocks. No request failed, but Claude lost the reasoning that had
   led to each tool call. Volante now needs version 0.47 or later of the `anthropic` package, the
