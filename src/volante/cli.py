@@ -690,8 +690,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(_summary_json(result, registry))
         else:
-            if result.final:
+            if result.final and result.final != "".join(collected):
                 print("\n\nFINAL:\n" + str(result.final).strip())
+            elif collected:
+                print("\n")  # the answer, or what there was of it, is already on screen
             for line in _summary_lines(result, registry):
                 print(line)
     except KeyboardInterrupt:

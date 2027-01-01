@@ -625,18 +625,25 @@ class _Spy:
         self.calls = 0
         self.error: Exception | None = None
         self.stop_reason = "end_turn"
+        self.text = "answer"
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         self.calls += 1
         if self.error is not None:
             raise self.error
         return CanonicalResponse(
-            content=[TextBlock(text="answer")],
+            content=[TextBlock(text=self.text)],
             usage=Usage(prompt_tokens=3, completion_tokens=5),
             model="spy",
             stop_reason=self.stop_reason,
             latency_ms=1,
         )
+
+    async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
+        response = await self.complete(req)
+        for start in range(0, len(self.text), 4):
+            on_text(self.text[start : start + 4])
+        return response
 
 
 def _inventory(monkeypatch, *models: ModelInfo) -> dict[str, _Spy]:
@@ -720,6 +727,34 @@ def test_failed_paid_run_is_in_the_ledger(monkeypatch, tmp_path, capsys) -> None
     assert record["status"] == "failed"
     assert record["billed_usd"] > 0
     assert "error: incomplete_output" in capsys.readouterr().out
+
+
+def test_a_streamed_answer_is_printed_once(monkeypatch, capsys) -> None:
+    """The default streamed the whole answer and then printed all of it again."""
+    _inventory(monkeypatch, _tiered("m", 3))["m"].text = "def slug(s): ..."
+
+    assert cli.main(["do it"]) == 0
+
+    assert capsys.readouterr().out.startswith("def slug(s): ...\n\nstatus: success\n")
+
+
+def test_final_follows_a_stream_that_held_more_than_the_answer(monkeypatch, capsys) -> None:
+    spies = _inventory(monkeypatch, _tiered("m/big", 4), _tiered("m/small", 1))
+    spies["m/big"].text, spies["m/big"].stop_reason = "half an ans", "max_tokens"
+    spies["m/small"].text = "the whole answer"
+
+    assert cli.main(["do it"]) == 0
+
+    assert "\n\nFINAL:\nthe whole answer\nstatus: success\n" in capsys.readouterr().out
+
+
+def test_the_summary_of_a_failed_stream_starts_on_its_own_line(monkeypatch, capsys) -> None:
+    spy = _inventory(monkeypatch, _tiered("m", 3))["m"]
+    spy.text, spy.stop_reason = "half an ans", "max_tokens"
+
+    assert cli.main(["do it"]) == 1
+
+    assert capsys.readouterr().out.startswith("half an ans\n\nstatus: failed")
 
 
 def test_prefer_cheap_is_reported_as_cheap(monkeypatch, capsys) -> None:
