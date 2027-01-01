@@ -495,6 +495,8 @@ function allWorkers(state) {
 
 function renderResult(ev) {
   const r = $("result");
+  // One call that failed part way: keep the text the reader was already reading.
+  const partial = !ev.final && $("live") ? $("live").textContent : "";
   r.textContent = "";
   const head = document.createElement("div");
   head.className = "r-head";
@@ -568,11 +570,15 @@ function renderResult(ev) {
     });
     r.appendChild(routes);
   }
-  if (ev.final) {
+  if (partial) {
+    r.appendChild(Object.assign(document.createElement("div"),
+      { className: "note", textContent: "Unfinished text from this run, not a complete answer:" }));
+  }
+  if (ev.final || partial) {
     const wrap = document.createElement("div");
     wrap.className = "final";
     const pre = document.createElement("pre");
-    pre.textContent = ev.final;
+    pre.textContent = ev.final || partial;
     wrap.appendChild(pre);
     r.appendChild(wrap);
   }
