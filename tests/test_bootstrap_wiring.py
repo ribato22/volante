@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 import volante.bootstrap as bootstrap
@@ -680,7 +682,7 @@ async def test_an_unusable_iteration_cap_fails_fast(monkeypatch, bad: str) -> No
         await make_verified_runtime_factory(registry, {"api/x": FakeProvider([])}, "api/x")
 
 
-async def test_a_card_billed_model_with_no_price_is_flagged_as_unpriced(monkeypatch) -> None:
+async def test_an_orchestrated_run_names_the_unpriced_models_it_used(monkeypatch) -> None:
     # The generic OpenAI-compatible slot defaults its rates to zero because it cannot
     # know what an arbitrary endpoint charges. Pointed at OpenRouter, DeepSeek or
     # Groq, that produced a confident `$0.000000` sitting on top of a real bill.
@@ -690,38 +692,20 @@ async def test_a_card_billed_model_with_no_price_is_flagged_as_unpriced(monkeypa
     sandbox_mod.reset_docker_probe()
     monkeypatch.setattr(sandbox_mod, "docker_available", lambda **_: True)
 
-    registry = Registry([_model("openai-compat/mystery")])
+    plan = '[{"id":"t1","description":"d","type":"code","mode":"one_shot","depends_on":[]}]'
+    used = replace(_model("compat/used", tier=4), provider="openai_compat")
+    idle = replace(_model("compat/idle", tier=1), provider="openai_compat")
+    provider = FakeProvider(
+        [_plan_resp(reply, prompt=10, completion=5) for reply in (plan, "artifact", "final")]
+    )
     factory = await make_verified_runtime_factory(
-        registry, {"openai-compat/mystery": FakeProvider([])}, "openai-compat/mystery"
+        Registry([used, idle]), {"compat/used": provider, "compat/idle": FakeProvider([])}, used.id
     )
 
-    notice = factory().capability_notice
-    assert notice is not None
-    assert "UNPRICED" in notice
-    assert "openai-compat/mystery" in notice
+    result = await factory().aexecute("goal")
 
-
-async def test_a_locally_run_model_is_not_flagged_for_being_free(monkeypatch) -> None:
-    # Ollama's zero is the truth: inference runs on the user's own hardware, so there
-    # is no vendor rate to convert. Both spellings must be excluded — bootstrap
-    # registers provider="ollama", the seed reaches it via openai_compat.
-    from volante.tools import sandbox as sandbox_mod
-
-    monkeypatch.delenv("VOLANTE_SANDBOX", raising=False)
-    sandbox_mod.reset_docker_probe()
-    monkeypatch.setattr(sandbox_mod, "docker_available", lambda **_: True)
-
-    for model_id, provider in (("ollama/llama3.2", "openai_compat"), ("local/x", "ollama")):
-        info = _model(model_id)
-        object.__setattr__(info, "provider", provider) if hasattr(
-            info, "__dataclass_fields__"
-        ) else None
-        registry = Registry([info])
-        factory = await make_verified_runtime_factory(
-            registry, {model_id: FakeProvider([])}, model_id
-        )
-
-        assert factory().capability_notice is None, model_id
+    assert result.status == "success"
+    assert "UNPRICED for compat/used:" in result.capability_notice
 
 
 def test_synthesis_strategy_defaults_to_summarising(monkeypatch):

@@ -1191,8 +1191,20 @@ class Runtime:
             },
             subscription_calls=self._sub_calls,
             cost_estimated=self.cost_meter.has_estimated(),
-            capability_notice=self.capability_notice,
+            capability_notice=self._run_notice(),
         )
+
+    def _run_notice(self) -> str | None:
+        """What a reader needs to know to trust this result: a withheld tool, a missing price."""
+        unpriced = self.cost_meter.unpriced_models(self.registry)
+        if not unpriced:
+            return self.capability_notice
+        price = (
+            f"Cost is UNPRICED for {', '.join(unpriced)}: no rate is configured, so billed_usd "
+            "counts these calls as $0.00 whatever your provider charges. Set the matching "
+            "*_COST_IN / *_COST_OUT to your provider's published rate."
+        )
+        return f"{self.capability_notice} {price}" if self.capability_notice else price
 
     def _start_run(self) -> None:
         """Arm the per-run state, whichever path the run takes."""
@@ -1253,7 +1265,7 @@ class Runtime:
             before_call=self._before_model_call,
         )
         result.subscription_calls = self._sub_calls
-        result.capability_notice = self.capability_notice
+        result.capability_notice = self._run_notice()
         return result
 
     async def aexecute(

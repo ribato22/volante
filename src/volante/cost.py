@@ -108,13 +108,20 @@ class CostMeter:
                 target[field] += source[field]
 
     def unpriced_models(self, registry: Registry) -> list[str]:
-        """Models that consumed tokens while both their rates are zero.
+        """Models that consumed tokens at a zero that is a missing rate, not a price.
 
-        A model configured with no `COST_IN`/`COST_OUT` prices every call at zero, so
-        the run reports `billed_usd: $0.000000` while real money leaves the account.
-        That is the one failure mode of this meter that a reader cannot spot — every
-        other inaccuracy shows up as a number that looks wrong, and this one looks
-        perfect.
+        A card-billed model configured with no `COST_IN`/`COST_OUT` prices every call at
+        zero, so the run reports `billed_usd: $0.000000` while real money leaves the
+        account. The generic OpenAI-compatible slot starts out that way, because it
+        cannot know what an arbitrary endpoint charges. That is the one failure mode of
+        this meter that a reader cannot spot — every other inaccuracy shows up as a
+        number that looks wrong, and this one looks perfect.
+
+        Other zeros are true and must not be flagged: a plan takes no cash, Ollama runs
+        on the user's own hardware, FakeProvider makes no call. Ollama is matched by
+        provider and by id, because both spellings exist: bootstrap registers it with
+        provider="ollama", while the seed inventory reaches the same server through the
+        generic openai_compat transport.
 
         Only models with actual usage are named. A configured-but-unused model has
         nothing to misreport, and warning about it would train the reader to skip the
@@ -128,7 +135,13 @@ class CostMeter:
                 info = registry.get(model_id)
             except Exception:  # noqa: BLE001 - an unknown model cannot be priced either
                 continue
-            if info.cost_per_1k_in == 0.0 and info.cost_per_1k_out == 0.0:
+            if (
+                info.billing == "card"
+                and info.cost_per_1k_in == 0.0
+                and info.cost_per_1k_out == 0.0
+                and info.provider not in ("ollama", "fake")
+                and not model_id.startswith("ollama/")
+            ):
                 unpriced.append(model_id)
         return sorted(unpriced)
 

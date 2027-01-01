@@ -10,6 +10,8 @@ contract it must not break while doing so.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from volante.bootstrap import make_direct_runtime_factory
@@ -345,10 +347,17 @@ async def test_a_runtime_runs_one_goal_whichever_path_it_took() -> None:
 
 async def test_one_call_says_when_its_zero_is_not_a_price() -> None:
     """An MCP client and the Web UI have no other way to learn that $0.00 means "no rate
-    configured" rather than "free"."""
-    result = await _runtime({"m": _Provider("m", "answer")}, [_model("m")]).aanswer("g")
+    configured" rather than "free". Only the model that answered is named: a warning about
+    an idle one would train the reader to skip the notice."""
+    models = [
+        replace(_model("m", tier=3), provider="openai_compat"),
+        replace(_model("idle", tier=1), provider="openai_compat"),
+    ]
+    providers = {"m": _Provider("m", "answer"), "idle": _Provider("idle", "answer")}
 
-    assert "UNPRICED for m" in result.capability_notice
+    result = await _runtime(providers, models).aanswer("g")
+
+    assert "UNPRICED for m:" in result.capability_notice
 
 
 async def test_one_call_neither_probes_docker_nor_talks_about_it(monkeypatch, capsys) -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -274,3 +274,28 @@ def test_merge_preserves_usage_estimates_and_authoritative_costs() -> None:
     assert left._direct["a"]["prompt"] == 15
     assert left._direct["a"]["completion"] == 5
     assert left._direct["a"]["usd"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("model_id", "provider", "billing", "rate", "flagged"),
+    [
+        ("openrouter/x", "openai_compat", "card", 0.0, True),
+        ("openrouter/x", "openai_compat", "card", 0.001, False),
+        # These zeros are the price: local inference, a provider that makes no call, a plan.
+        ("ollama/llama3.2", "openai_compat", "card", 0.0, False),
+        ("local/x", "ollama", "card", 0.0, False),
+        ("demo/fake", "fake", "card", 0.0, False),
+        ("codex/gpt-5-codex", "codex", "plan_included", 0.0, False),
+    ],
+)
+def test_only_a_card_billed_zero_is_a_missing_price(
+    model_id: str, provider: str, billing: str, rate: float, flagged: bool
+) -> None:
+    """The CLI told every Ollama and Codex user that $0.00 was "NOT what you were charged"."""
+    model = replace(_mi(model_id, rate, rate, billing), provider=provider)
+    meter = CostMeter()
+    meter.add(model_id, Usage(prompt_tokens=10, completion_tokens=5))
+
+    assert meter.unpriced_models(_FakeRegistry({model_id: model})) == (
+        [model_id] if flagged else []
+    )

@@ -394,3 +394,4 @@ async def test_demo_run_reports_no_cash_because_it_spends_none() -> None:
         assert result.cost_usd == 0.0
         assert result.billed_usd == 0.0
         assert result.credit_usd == 0.0
+        assert result.capability_notice is None
