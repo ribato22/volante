@@ -229,6 +229,20 @@ async def test_a_derivation_failure_never_fails_the_run() -> None:
     assert not result.checks.all_passed
 
 
+async def test_verify_makes_no_call_when_no_sandbox_is_available(monkeypatch) -> None:
+    """Without one the checks cannot run, so asking a model to write them buys nothing."""
+    monkeypatch.delenv("VOLANTE_SANDBOX", raising=False)
+    monkeypatch.delenv("AIORCH_SANDBOX", raising=False)
+    monkeypatch.setattr("volante.tools.sandbox.docker_available", lambda: False)
+
+    result, provider = await _run("write f", "x = 1", verify=True, sandbox=None)
+
+    assert provider.verify_budget is None, "the checks were paid for and could not run"
+    assert result.status == "success"
+    assert result.checks.error.startswith("SandboxUnavailableError")
+    assert "reach the network" in result.checks.error, "the risk of the way out, not half of it"
+
+
 # --- "not enough evidence" is a third answer, and it is what keeps this safe --- #
 # Grounding the assertions in the goal cut false positives from 57% to 0% — and broke
 # the only property that made the detector worth having. With so few checks surviving,

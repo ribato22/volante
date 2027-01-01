@@ -1097,6 +1097,10 @@ class Runtime:
 
         answer = final if isinstance(final, str) else str(final)
         try:
+            # Before the paid call: without a sandbox the checks it writes cannot run.
+            workspace = _safe_task_workspace(self.runs_dir, run_id, "__verify__")
+            workspace.mkdir(parents=True, exist_ok=True)
+            sandbox = (self.sandbox_factory or sandbox_for)(workspace)
             model = self.registry.get(self.supervisor._model_id)
             self._before_model_call(model.id)
             resp = await asyncio.wait_for(
@@ -1120,14 +1124,11 @@ class Runtime:
             assertions = parse_assertions(derived)
             if not assertions:
                 return CheckReport()
-            factory = self.sandbox_factory or sandbox_for
-            workspace = _safe_task_workspace(self.runs_dir, run_id, "__verify__")
-            workspace.mkdir(parents=True, exist_ok=True)
-            result = await factory(workspace).run(build_program(extract_python(answer), assertions))
+            result = await sandbox.run(build_program(extract_python(answer), assertions))
             return read_report(result.stdout, result.stderr, assertions)
         except Exception as exc:  # noqa: BLE001 - a detector must never fail a good run
             logger.debug("answer verification did not run: %s", exc)
-            return CheckReport(error=f"{type(exc).__name__}: {exc}"[:200])
+            return CheckReport(error=f"{type(exc).__name__}: {exc}"[:300])
 
     def _finalize(
         self,
