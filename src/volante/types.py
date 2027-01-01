@@ -129,6 +129,9 @@ ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock
 class CanonicalMessage:
     role: str  # "system" | "user" | "assistant" | "tool"
     content: list[ContentBlock]
+    # A model's turn as its provider sent it, for that same provider to get back unchanged.
+    # `content` has no block for some of it, such as Claude's encrypted thinking.
+    native: Any = None
 
 
 def text(role: str, s: str) -> CanonicalMessage:
@@ -172,6 +175,7 @@ class CanonicalResponse:
     stop_reason: str
     latency_ms: int
     cost_usd: float | None = None  # authoritative call cost (total_cost_usd); None if not
+    native: Any = None  # see CanonicalMessage.native
 
 
 @dataclass

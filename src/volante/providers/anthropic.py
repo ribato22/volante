@@ -115,7 +115,13 @@ def _split_messages(messages: list[Any]) -> tuple[str, list[dict[str, Any]]]:
                 if isinstance(b, TextBlock):
                     system_parts.append(b.text)
             continue
-        out.append({"role": m.role, "content": _content_to_anthropic(m.content)})
+        content = _content_to_anthropic(m.content)
+        if m.native:
+            # Whole, or Claude continues without the reasoning that led to its tool call:
+            # https://platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use
+            # No nulls: SDKs before 0.122.0 add `"caller": null`, which the API rejects.
+            content = [block.to_dict(exclude_none=True) for block in m.native]
+        out.append({"role": m.role, "content": content})
     return "\n".join(system_parts), out
 
 
@@ -249,4 +255,5 @@ class AnthropicProvider:
             model=getattr(final, "model", None) or self.model,
             stop_reason=_extract_stop_reason(final),
             latency_ms=latency_ms,
+            native=getattr(final, "content", None),
         )

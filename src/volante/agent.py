@@ -348,7 +348,9 @@ class AgenticWorker:
             # Tool output is untrusted and may be arbitrarily large. Allocate the
             # remaining model-specific transcript budget fairly across results so
             # one verbose tool cannot overflow or starve its siblings.
-            assistant_message = CanonicalMessage(role="assistant", content=resp.content)
+            assistant_message = CanonicalMessage(
+                role="assistant", content=resp.content, native=resp.native
+            )
             used = _estimate_chars([*messages, assistant_message]) + tool_spec_chars
             remaining = max(effective_budget - used, 0)
             share = remaining // len(raw_results) if raw_results else 0

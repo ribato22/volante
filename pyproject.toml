@@ -46,7 +46,8 @@ classifiers = [
 dependencies = [
     # Upper bounds for the reason given at `mcp` below: anthropic 2.0.0 removed
     # `temperature`, and every Claude call from a fresh install failed until 0.10.1.
-    "anthropic>=0.40,<3",
+    # Before 0.47 the SDK loses the signature of Claude's thinking, and the API checks it.
+    "anthropic>=0.47,<3",
     "openai>=1.50,<4",
     "httpx>=0.27",     # direct use in the host-mediated fetch_url tool
 ]

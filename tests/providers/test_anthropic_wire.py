@@ -7,43 +7,65 @@ import time
 from typing import Any
 
 import pytest
+from anthropic.types import ToolUseBlock as SdkToolUseBlock
 
-from volante.providers.anthropic import AnthropicProvider
+from volante.agent import AgenticWorker
+from volante.cost import CostMeter
+from volante.providers.anthropic import AnthropicProvider, _split_messages
 from volante.providers.base import ProviderError
-from volante.types import CanonicalRequest, ToolSpec, text
+from volante.types import CanonicalMessage, CanonicalRequest, ToolSpec, text
 
 
-def _reply(body: dict[str, Any]) -> tuple[int, Any]:
+def _sse(body: dict[str, Any], content: list[dict[str, Any]], stop_reason: str) -> str:
     usage = {"input_tokens": 10, "output_tokens": 5}
     message = {
         "id": "msg_1",
         "type": "message",
         "role": "assistant",
         "model": body["model"],
-        "content": [{"type": "text", "text": "ok"}],
-        "stop_reason": "end_turn",
+        "content": [],
+        "stop_reason": None,
         "stop_sequence": None,
         "usage": usage,
     }
-    if not body.get("stream"):
-        return 200, message
-    events: list[dict[str, Any]] = [
-        {"type": "message_start", "message": {**message, "content": [], "stop_reason": None}},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {
-            "type": "content_block_delta",
-            "index": 0,
-            "delta": {"type": "text_delta", "text": "ok"},
-        },
-        {"type": "content_block_stop", "index": 0},
-        {
-            "type": "message_delta",
-            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-            "usage": usage,
-        },
-        {"type": "message_stop"},
-    ]
-    return 200, "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    events: list[dict[str, Any]] = [{"type": "message_start", "message": message}]
+    for index, block in enumerate(content):
+        opened, deltas = block, []
+        if block["type"] == "text":
+            opened = {**block, "text": ""}
+            deltas = [{"type": "text_delta", "text": block["text"]}]
+        elif block["type"] == "thinking":
+            opened = {**block, "signature": ""}
+            deltas = [
+                {"type": "thinking_delta", "thinking": ""},
+                {"type": "signature_delta", "signature": block["signature"]},
+            ]
+        elif block["type"] == "tool_use":
+            opened = {**block, "input": {}}
+            deltas = [{"type": "input_json_delta", "partial_json": json.dumps(block["input"])}]
+        events.append({"type": "content_block_start", "index": index, "content_block": opened})
+        events += [{"type": "content_block_delta", "index": index, "delta": d} for d in deltas]
+        events.append({"type": "content_block_stop", "index": index})
+    ended = {"stop_reason": stop_reason, "stop_sequence": None}
+    events.append({"type": "message_delta", "delta": ended, "usage": usage})
+    events.append({"type": "message_stop"})
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+
+
+def _reply(body: dict[str, Any]) -> tuple[int, Any]:
+    content = [{"type": "text", "text": "ok"}]
+    if body.get("stream"):
+        return 200, _sse(body, content, "end_turn")
+    return 200, {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": body["model"],
+        "content": content,
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+    }
 
 
 @pytest.mark.parametrize("mode", ["complete", "stream"])
@@ -140,3 +162,48 @@ async def test_a_stream_that_goes_silent_is_retryable(wire_server, monkeypatch):
 
     assert caught.value.retryable
     assert str(caught.value), "httpx leaves this one blank"
+
+
+class _Tool:
+    name = "run_python"
+    spec = ToolSpec(name, "Run Python", {"type": "object"})
+
+    async def run(self, args: dict[str, Any]) -> str:
+        return "exit=0"
+
+
+async def test_claudes_turn_goes_back_whole_with_the_tool_result(wire_server, monkeypatch):
+    """Its thinking is encrypted, and Volante has no block for it. Left out, no request fails:
+    Claude carries on without the reasoning that led to the call.
+    https://platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use"""
+    turn = [
+        {"type": "thinking", "thinking": "", "signature": "c2lnbmVk"},
+        {"type": "redacted_thinking", "data": "aGlkZGVu"},
+        {"type": "text", "text": "Running it."},
+        {"type": "tool_use", "id": "toolu_1", "name": "run_python", "input": {"code": "1"}},
+    ]
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        first = len(body["messages"]) == 1
+        return (200, _sse(body, turn, "tool_use")) if first else _reply(body)
+
+    server = wire_server(reply)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", server.url)
+    provider = AnthropicProvider(api_key="test-key", model="claude-sonnet-5-6")
+    request = CanonicalRequest(messages=[text("user", "hi")], max_tokens=16)
+
+    result = await AgenticWorker({"m": provider}, CostMeter()).run(
+        request, "m", {"run_python": _Tool()}
+    )
+
+    assert result.final_text == "ok"
+    assert server.bodies[1]["messages"][1] == {"role": "assistant", "content": turn}
+
+
+def test_a_null_that_the_sdk_added_is_not_sent_back():
+    """SDKs before 0.122.0 set `caller` to None when Claude left it out. The API rejects a null:
+    https://github.com/anthropics/anthropic-sdk-python/commit/cd40aab995181aa44e9fbdb7b6ce1fa82357c18b"""
+    call = {"type": "tool_use", "id": "toolu_1", "name": "run_python", "input": {"code": "1"}}
+    turn = CanonicalMessage("assistant", [], native=[SdkToolUseBlock(**call, caller=None)])
+
+    assert _split_messages([turn]) == ("", [{"role": "assistant", "content": [call]}])
