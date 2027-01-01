@@ -196,7 +196,8 @@ async def test_verification_is_off_unless_asked_for() -> None:
 async def test_the_checks_are_derived_within_a_usable_budget(limits, expected) -> None:
     """At 900 tokens a model that thinks first runs out before its first assertion, and
     the run reports "not enough evidence" for a call that was paid for."""
-    _, provider = await _run("write f", "x = 1", verify=True, limits=limits)
+    no_sandbox = {"sandbox": lambda _workspace: None}  # running the checks is not the point
+    _, provider = await _run("write f", "x = 1", verify=True, limits=limits, **no_sandbox)
 
     assert provider.verify_budget == expected
 
@@ -234,6 +235,7 @@ async def test_verify_makes_no_call_when_no_sandbox_is_available(monkeypatch) ->
     monkeypatch.delenv("VOLANTE_SANDBOX", raising=False)
     monkeypatch.delenv("AIORCH_SANDBOX", raising=False)
     monkeypatch.setattr("volante.tools.sandbox.docker_available", lambda: False)
+    monkeypatch.setattr("volante.tools.sandbox._WINDOWS", False)  # its advice is shorter
 
     result, provider = await _run("write f", "x = 1", verify=True, sandbox=None)
 

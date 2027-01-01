@@ -41,6 +41,7 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from volante.providers.base import ProviderError
+from volante.providers.cli_agent import spawnable
 from volante.types import (
     CanonicalRequest,
     CanonicalResponse,
@@ -416,7 +417,7 @@ def codex_detected(
     (bootstrap gating, §7.2 / Phase 9). Any spawn/OS failure ⇒ not available."""
     try:
         proc = run(
-            ["codex", "login", "status"],
+            spawnable(["codex", "login", "status"]),
             capture_output=True,
             text=True,
             timeout=10,

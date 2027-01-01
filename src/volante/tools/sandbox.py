@@ -14,6 +14,11 @@ from typing import Any, cast
 
 from volante.types import CapabilityUnavailableError
 
+_WINDOWS = os.name == "nt"
+# Windows has no O_NOFOLLOW, and there a descriptor rewrites newlines unless told not to.
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_BINARY = getattr(os, "O_BINARY", 0)
+
 
 def write_model_code(path: os.PathLike[str] | str, code: str) -> None:
     """Write model-authored code to ``path`` without following a symlink there.
@@ -29,14 +34,15 @@ def write_model_code(path: os.PathLike[str] | str, code: str) -> None:
     Two defences, because either alone leaves a window. The unlink removes a planted
     link WITHOUT following it, and O_NOFOLLOW then refuses to open one that appears
     in the gap between the two. O_EXCL makes a regular file planted in that same gap
-    an error rather than a silent overwrite — fail closed, not fail quiet.
+    an error rather than a silent overwrite — fail closed, not fail quiet. On Windows,
+    which has no O_NOFOLLOW, it refuses a planted link to an existing file as well.
     """
     target = os.fspath(path)
     try:
         os.unlink(target)
     except FileNotFoundError:
         pass
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _BINARY, 0o600)
     try:
         os.write(fd, code.encode("utf-8"))
     finally:
@@ -54,6 +60,8 @@ def read_model_file(path: os.PathLike[str] | str, *, max_bytes: int) -> str | No
 
     Three refusals, each for a distinct failure:
     * ``O_NOFOLLOW`` — a symlink is not read, in place or through a parent name.
+      Windows has no such flag, so the name is checked first. A link planted from
+      inside a container cannot be opened there at all.
     * ``O_NONBLOCK`` + a regular-file check — a FIFO would otherwise BLOCK the
       opener until something writes to it, with no timeout anywhere near this
       call; a device or directory would return something that is not source.
@@ -64,9 +72,12 @@ def read_model_file(path: os.PathLike[str] | str, *, max_bytes: int) -> str | No
     absent and refused deserve the same fallback, and raising would turn a
     hostile workspace into a crashed run.
     """
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    name = os.fspath(path)
+    if not _NOFOLLOW and os.path.islink(name):
+        return None
+    flags = os.O_RDONLY | _NOFOLLOW | _BINARY | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(os.fspath(path), flags)
+        fd = os.open(name, flags)
     except OSError:
         # Missing, a symlink (ELOOP/EMLINK — BSD and Linux disagree on which),
         # a directory, or unreadable. All mean the same thing to the caller.
@@ -387,6 +398,9 @@ def docker_available(*, timeout_s: float = 3.0) -> bool:
     return available
 
 
+_NEEDS_DOCKER = "model-generated code needs Docker on Windows"
+
+
 def resolve_sandbox_mode(env: Any = None) -> tuple[str, str]:
     """Decide how (or whether) model-generated code may run.
 
@@ -394,10 +408,19 @@ def resolve_sandbox_mode(env: Any = None) -> tuple[str, str]:
     ``"unavailable"``. ``VOLANTE_SANDBOX`` (deprecated fallback: ``AIORCH_SANDBOX``)
     forces a choice; unset means auto-select: container isolation when a Docker daemon
     answers, otherwise ``"unavailable"`` so the caller withholds code execution rather
-    than quietly running it with full host access.
+    than quietly running it with full host access. Windows has only the Docker choice:
+    the subprocess sandbox relies on POSIX process groups and rlimits.
     """
     if env is None:
         env = os.environ
+    if _WINDOWS:
+        fix = f"start Docker Desktop ({_NEEDS_DOCKER})"
+    else:
+        fix = (
+            "start Docker, or set VOLANTE_SANDBOX=subprocess to accept the unisolated "
+            "subprocess sandbox (model-generated code could read your files and reach "
+            "the network)"
+        )
     raw = (env.get("VOLANTE_SANDBOX") or env.get("AIORCH_SANDBOX") or "").strip().lower()
     if raw == "docker":
         # Probe even though the choice is explicit: an installed-but-stopped Docker
@@ -405,15 +428,11 @@ def resolve_sandbox_mode(env: Any = None) -> tuple[str, str]:
         # "Cannot connect to the Docker daemon" — text only the model sees — after the
         # run has already paid for planning and the agentic turns. Fail at selection.
         if not docker_available():
-            return (
-                "unavailable",
-                "VOLANTE_SANDBOX=docker but no Docker daemon answered; start Docker, or "
-                "set VOLANTE_SANDBOX=subprocess to accept the unisolated subprocess "
-                "sandbox (model-generated code could read your files and reach the "
-                "network)",
-            )
+            return "unavailable", f"VOLANTE_SANDBOX=docker but no Docker daemon answered; {fix}"
         return "docker", "VOLANTE_SANDBOX=docker"
     if raw == "subprocess":
+        if _WINDOWS:
+            return "unavailable", f"VOLANTE_SANDBOX=subprocess: {_NEEDS_DOCKER}; unset it"
         return (
             "subprocess",
             "VOLANTE_SANDBOX=subprocess (host filesystem and network are reachable)",
@@ -422,12 +441,7 @@ def resolve_sandbox_mode(env: Any = None) -> tuple[str, str]:
         raise ValueError(f"VOLANTE_SANDBOX must be 'docker' or 'subprocess', got {raw!r}")
     if docker_available():
         return "docker", "auto-selected: a Docker daemon is available"
-    return (
-        "unavailable",
-        "no Docker daemon detected; set VOLANTE_SANDBOX=subprocess to accept the "
-        "unisolated subprocess sandbox (model-generated code could read your files "
-        "and reach the network)",
-    )
+    return "unavailable", f"no Docker daemon detected; {fix}"
 
 
 def sandbox_for(workspace, *, mode: str | None = None):
@@ -445,5 +459,7 @@ def sandbox_for(workspace, *, mode: str | None = None):
 
         return DockerSandbox(workspace)
     if mode == "subprocess":
-        return Sandbox(workspace)
+        if not _WINDOWS:
+            return Sandbox(workspace)
+        reason = _NEEDS_DOCKER
     raise SandboxUnavailableError(f"refusing to execute model-generated code: {reason}")

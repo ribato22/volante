@@ -55,10 +55,21 @@ async def test_run_builds_isolated_argv_and_parses_result(tmp_path: Path, monkey
     assert "--pids-limit" in argv and "64" in argv
     assert "--cap-drop" in argv and "ALL" in argv
     assert "--user" in argv
-    assert argv[argv.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
+    if hasattr(os, "getuid"):
+        assert argv[argv.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
     assert "--read-only" in argv
     assert argv[-2:] == ["python", "_snippet.py"]
     assert (tmp_path / "_snippet.py").read_text() == "print('x')"
+
+
+def test_docker_user_flag_without_getuid(tmp_path: Path, monkeypatch) -> None:
+    # Windows has no numeric identity to match. `nobody` can still write there,
+    # because Docker Desktop mounts a Windows folder writable for every user.
+    monkeypatch.delattr(os, "getuid", raising=False)
+
+    argv = DockerSandbox(tmp_path)._argv("volante_x")
+
+    assert argv[argv.index("--user") + 1] == "65534:65534"
 
 
 class _HangProc:

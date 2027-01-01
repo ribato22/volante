@@ -81,8 +81,10 @@ class DockerSandbox:
             # workspace contract. Matching the host's numeric identity grants
             # write access only to the intentionally mounted workspace; the
             # container root remains read-only and capabilities stay dropped.
+            # Windows has no such identity. Docker Desktop mounts a Windows folder
+            # writable for every user, so ``nobody`` is enough there.
             "--user",
-            f"{os.getuid()}:{os.getgid()}",
+            f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "65534:65534",
             "--read-only",
             "--tmpfs",
             "/tmp:rw,size=64m",

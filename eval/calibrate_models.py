@@ -39,7 +39,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from eval.harness import run_baseline, score_for_calibration
+from eval.harness import require_posix, run_baseline, score_for_calibration
 from eval.tasks import EVAL_SUITE
 from eval.tasks_text import TEXT_SUITE
 
@@ -205,6 +205,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     if args.k < 1:
         raise SystemExit("--k must be at least 1")
+    require_posix()
 
     measurements = asyncio.run(measure(models, args.k, args.only, args.provider, args.timeout))
     Path(args.out).write_text(json.dumps(measurements, indent=2, sort_keys=True) + "\n")

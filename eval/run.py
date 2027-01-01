@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from eval.harness import EVAL_K, run_suite
+from eval.harness import EVAL_K, require_posix, run_suite
 from eval.tasks import EVAL_SUITE
 
 from volante import __version__
@@ -234,6 +234,7 @@ async def main(argv: list[str] | None = None) -> None:
     else:
         suite = EVAL_SUITE
 
+    require_posix()
     # The agentic arm executes model-written code, so the suite cannot run without a
     # sandbox. Check BEFORE any provider call: failing here costs nothing, while failing
     # mid-suite would waste the money already spent on the earlier arms.

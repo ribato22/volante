@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import sys
@@ -634,9 +635,23 @@ def _print_interrupted(collected: list[str]) -> int:
     return 130
 
 
+def _windows_defaults() -> None:
+    """Replace two Windows defaults that do not suit a tool run inside cloned repos."""
+    # A program is looked up in the current folder before PATH, so a repo could bring its
+    # own docker.exe. This is the system's own switch for that.
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+    # A pipe gets the legacy code page, which cannot encode most model output.
+    if not os.environ.get("PYTHONIOENCODING"):
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+                stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     from volante.observability import configure_logging, record_run
 
+    if os.name == "nt":
+        _windows_defaults()
     configure_logging()
     args = _parse_args(argv)
     collected: list[str] = []

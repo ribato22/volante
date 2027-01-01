@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
 
 from volante.tools.sandbox import ExecResult, Sandbox
 
+posix_only = pytest.mark.skipif(
+    os.name == "nt", reason="the subprocess sandbox needs process groups and rlimits"
+)
 
+
+@posix_only
 async def test_runs_code_and_captures_stdout(tmp_path: Path) -> None:
     r = await Sandbox(tmp_path).run("print('hello')")
     assert isinstance(r, ExecResult)
@@ -16,17 +22,20 @@ async def test_runs_code_and_captures_stdout(tmp_path: Path) -> None:
     assert "hello" in r.stdout
 
 
+@posix_only
 async def test_nonzero_exit_code(tmp_path: Path) -> None:
     r = await Sandbox(tmp_path).run("import sys; sys.exit(3)")
     assert r.exit_code == 3
     assert r.timed_out is False
 
 
+@posix_only
 async def test_timeout_sets_flag(tmp_path: Path) -> None:
     r = await Sandbox(tmp_path, timeout_s=1.0).run("while True:\n    pass")
     assert r.timed_out is True
 
 
+@posix_only
 async def test_flood_output_is_bounded_and_process_is_stopped(tmp_path: Path) -> None:
     limit = 8_192
     r = await Sandbox(
@@ -42,6 +51,7 @@ async def test_flood_output_is_bounded_and_process_is_stopped(tmp_path: Path) ->
     assert "sandbox output truncated" in r.stdout
 
 
+@posix_only
 async def test_workspace_persists_across_runs(tmp_path: Path) -> None:
     sb = Sandbox(tmp_path)
     await sb.run("open('note.txt', 'w').write('x')")
@@ -49,17 +59,20 @@ async def test_workspace_persists_across_runs(tmp_path: Path) -> None:
     assert "x" in r.stdout
 
 
+@posix_only
 async def test_clean_env_hides_api_keys(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret-should-not-leak")
     r = await Sandbox(tmp_path).run("import os; print('ANTHROPIC_API_KEY' in os.environ)")
     assert "False" in r.stdout
 
 
+@posix_only
 async def test_home_and_tmpdir_point_to_workspace(tmp_path: Path) -> None:
     r = await Sandbox(tmp_path).run("import os; print(os.environ.get('HOME'))")
     assert str(tmp_path) in r.stdout
 
 
+@posix_only
 async def test_cancellation_raises_and_kills(tmp_path):
     sb = Sandbox(tmp_path, timeout_s=30.0)
     task = asyncio.ensure_future(sb.run("import time\nwhile True:\n    time.sleep(0.05)\n"))
@@ -91,6 +104,7 @@ _DETACHED_PIPE_HOLDER = (
 )
 
 
+@posix_only
 async def test_timeout_holds_when_model_code_leaves_a_detached_pipe_holder(
     tmp_path: Path,
 ) -> None:

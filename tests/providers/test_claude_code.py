@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -167,6 +168,7 @@ def test_the_goal_never_reaches_the_process_table(tmp_path) -> None:
     assert goal in prompt_file.read_text()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no file modes")
 def test_the_system_prompt_file_is_owner_only(tmp_path) -> None:
     # Moving the text out of argv and into a world-readable file would relocate the
     # exposure rather than remove it.

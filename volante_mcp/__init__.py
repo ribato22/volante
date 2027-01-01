@@ -18,8 +18,13 @@ def main() -> None:
     FastMCP's stdio transport is what IDE MCP clients (Claude Code, Cursor, VS Code,
     Windsurf) launch and speak to.
     """
+    import os
+
     from volante.observability import configure_logging
 
+    # An IDE starts this inside the open project, and Windows looks for docker.exe there
+    # before PATH unless this is set (see volante.cli). Other systems ignore it.
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
     # Honor VOLANTE_LOG so IDE users can raise diagnostics into the MCP "Output" pane
     # (stderr) without editing code; silent by default.
     configure_logging()

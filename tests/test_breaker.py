@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -165,7 +166,8 @@ def test_note_failure_records_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert event["model_id"] == "m"
     assert event["kind"] == "timeout"
     assert event["ts"].endswith("Z")
-    assert ledger.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no file modes
+        assert ledger.stat().st_mode & 0o777 == 0o600
 
 
 def test_note_failure_non_outage_is_silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

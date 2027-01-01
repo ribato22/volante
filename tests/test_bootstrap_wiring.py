@@ -597,6 +597,7 @@ async def test_available_docker_enables_code_execution(monkeypatch) -> None:
 
 
 async def test_explicit_subprocess_opt_in_warns_loudly(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("volante.tools.sandbox._WINDOWS", False)  # its policy differs
     monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
 
     registry = Registry([_model("api/x")])
@@ -613,6 +614,7 @@ async def test_withheld_code_execution_is_reported_in_band(monkeypatch) -> None:
     # capability must ride on the RunResult itself.
     from volante.tools import sandbox as sandbox_mod
 
+    monkeypatch.setattr(sandbox_mod, "_WINDOWS", False)  # its policy differs
     monkeypatch.delenv("VOLANTE_SANDBOX", raising=False)
     monkeypatch.delenv("AIORCH_SANDBOX", raising=False)
     sandbox_mod.reset_docker_probe()
@@ -627,6 +629,7 @@ async def test_withheld_code_execution_is_reported_in_band(monkeypatch) -> None:
 
 
 async def test_unisolated_opt_in_is_reported_in_band(monkeypatch) -> None:
+    monkeypatch.setattr("volante.tools.sandbox._WINDOWS", False)  # its policy differs
     monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
 
     registry = Registry([_model("api/x")])

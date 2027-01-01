@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from volante.agent import AgenticWorker
 from volante.cost import CostMeter
@@ -64,6 +67,9 @@ def _req() -> CanonicalRequest:
     )
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="the subprocess sandbox needs process groups and rlimits"
+)
 async def test_agentic_loop_fetch_url_then_run_python(tmp_path: Path, monkeypatch) -> None:
     # fetch_url is host-mediated: patch httpx so NO network is touched, and pin
     # the resolver too — the tool now validates every resolved address before it

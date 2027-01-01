@@ -46,7 +46,9 @@ class ReadFileTool:
         # * max_bytes — an unbounded read on a path the model chooses is an
         #   allocation the model chooses (read_bytes() would buffer the whole file
         #   before slicing, so max_bytes would only cap output, not memory).
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        # Windows would otherwise open it as text and stop at the first \x1a.
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         try:
             fd = os.open(os.fspath(target), flags)
         except OSError as exc:

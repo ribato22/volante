@@ -6,6 +6,7 @@ import contextlib
 import os
 import shutil
 import signal
+import subprocess
 import tempfile
 import weakref
 from collections.abc import Awaitable, Callable
@@ -60,6 +61,9 @@ _SAFE_CHILD_ENV = frozenset(
         "SSL_CERT_DIR",
         "REQUESTS_CA_BUNDLE",
         "NODE_EXTRA_CA_CERTS",
+        # Windows: no random source and no network without the first; the second is HOME.
+        "SYSTEMROOT",
+        "USERPROFILE",
     }
 )
 
@@ -180,6 +184,19 @@ async def _communicate_bounded(
 
 def _killpg(proc: asyncio.subprocess.Process) -> None:
     # Kill the whole process group (mirrors tools/sandbox._killpg) → grandchildren die too.
+    if os.name == "nt":
+        # No process groups there. taskkill walks the tree from the child down, so the
+        # child has to be alive when it looks: leave the kill to it. It needs 1.5 s, which
+        # _settle waits for; waiting here would stop every other task on the loop.
+        try:
+            subprocess.Popen(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            proc.kill()
+        return
     try:
         os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -190,7 +207,8 @@ def _killpg(proc: asyncio.subprocess.Process) -> None:
 # own pipe ends close at once and this bound is never reached on a healthy path. It
 # exists for the case where waiting longer cannot help: something OUTSIDE the process
 # group is holding the pipes, and by definition we cannot kill it.
-_SETTLE_TIMEOUT_S = 2.0
+# On Windows the kill is itself a program that takes 1.5 s, more on a busy computer.
+_SETTLE_TIMEOUT_S = 6.0 if os.name == "nt" else 2.0
 
 
 def _release_pipes(proc: asyncio.subprocess.Process) -> None:
@@ -256,6 +274,17 @@ async def _settle(proc: asyncio.subprocess.Process, *awaitables: object) -> None
         )
 
 
+def spawnable(argv: list[str]) -> list[str]:
+    """``argv`` in a form Windows can start; unchanged elsewhere.
+
+    A bare name finds only an ``.exe`` there, and npm installs ``claude`` and ``codex``
+    as ``.cmd`` files. A relative hit is ignored: Python before 3.12 always looks in
+    the current folder first, which may be a cloned repo.
+    """
+    found = shutil.which(argv[0]) if os.name == "nt" else None
+    return [found, *argv[1:]] if found and os.path.isabs(found) else argv
+
+
 async def subprocess_cli_runner(
     argv: list[str],
     *,
@@ -271,7 +300,7 @@ async def subprocess_cli_runner(
     proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv,
+            *spawnable(argv),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

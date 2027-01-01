@@ -7,6 +7,8 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from volante import observability as obs
 
 
@@ -135,10 +137,14 @@ def test_record_run_is_best_effort_on_bad_path(tmp_path: Path) -> None:
 # other local account that can traverse the home directory.
 
 
+posix_only = pytest.mark.skipif(os.name == "nt", reason="Windows has no file modes")
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+@posix_only
 def test_a_new_ledger_and_its_directory_are_owner_only(tmp_path: Path) -> None:
     log = tmp_path / "dot-volante" / "usage.jsonl"
     previous = os.umask(0o022)  # the permissive-but-ordinary case
@@ -157,11 +163,13 @@ def test_a_new_ledger_and_its_directory_are_owner_only(tmp_path: Path) -> None:
     assert _mode(log.parent) == 0o700
 
 
+@posix_only
 def test_an_existing_default_ledger_is_tightened(tmp_path: Path, monkeypatch) -> None:
     # Fixing only creation leaves every ledger written before this release exactly as
     # exposed as it was. At the default path Volante chose the location, so it also
     # owns the convention.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows uses for ~
     monkeypatch.delenv("VOLANTE_USAGE_LOG", raising=False)
     log = tmp_path / ".volante" / "usage.jsonl"
     log.parent.mkdir(parents=True)
@@ -178,6 +186,7 @@ def test_an_existing_default_ledger_is_tightened(tmp_path: Path, monkeypatch) ->
     assert goals == ["g", "written by an older version"]
 
 
+@posix_only
 def test_a_user_configured_ledger_keeps_the_permissions_the_user_chose(
     tmp_path: Path,
 ) -> None:
@@ -203,6 +212,7 @@ def test_a_user_configured_ledger_keeps_the_permissions_the_user_chose(
 def test_tightening_failure_does_not_break_recording(tmp_path: Path, monkeypatch) -> None:
     # record_run's contract: telemetry never fails the run that produced it.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows uses for ~
     monkeypatch.delenv("VOLANTE_USAGE_LOG", raising=False)
 
     def _refuse(*args, **kwargs):

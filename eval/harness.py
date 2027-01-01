@@ -195,6 +195,15 @@ def _inject_preamble(reference_test: str, nonce_tag_src: str) -> str:
     return head + "\n" + nonce_tag_src + tail
 
 
+def require_posix() -> None:
+    """Stop where the scorer cannot run. Entry points call it before the first paid call."""
+    if os.name != "posix":
+        raise SystemExit(
+            "the eval scorer needs POSIX process groups and rlimits; "
+            "on Windows run it in WSL or a Linux container"
+        )
+
+
 def _killpg(pgid: int) -> None:
     """SIGKILL seluruh process group `pgid`.
 
@@ -410,6 +419,7 @@ def _score_reference(
     server di-spawn runner tanpa setsid -> SEGRUP -> `killpg` (timeout MAUPUN tiap exit)
     membunuh runner+server+fork. Server punya RLIMIT_CPU sendiri. Batas tetap best-effort
     POSIX (setsid oleh solusi di server bisa lepas grup; tetap tak bisa forgery)."""
+    require_posix()
     code = extract_python(model_output)
     nonce = secrets.token_hex(16)
     tag = f"AIORCH_RESULT:{nonce}:"

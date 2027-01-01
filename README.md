@@ -935,7 +935,8 @@ Volante is alpha software; its isolation guarantees are deliberately scoped and 
   `run_python` is **not offered at all** — the planner is told it cannot execute code — rather than
   quietly running model-written code with your files and network. The subprocess `Sandbox` protects
   against *accidents*, not *adversaries* (host network and disk stay reachable), so it is now an
-  explicit opt-in: `VOLANTE_SANDBOX=subprocess`, which prints a warning on every start. An unknown
+  explicit opt-in: `VOLANTE_SANDBOX=subprocess`, which prints a warning on every start. It relies on
+  POSIX process groups, so on Windows it is refused and code runs only in Docker. An unknown
   `VOLANTE_SANDBOX` value is rejected instead of silently downgrading.
 - **External tools are host-mediated.** `fetch_url` (hostname allowlist, no redirects, bounded body)
   and `read_file` (resolved-path root check, bounded read) run in the trusted orchestrator so

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 
@@ -48,6 +50,10 @@ def _isolate_reliability_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VOLANTE_RELIABILITY_LOG", "")
 
 
+async def _no_container(*_args: object, **_kwargs: object) -> None:
+    pytest.skip("runs model code, which takes a container on Windows")
+
+
 @pytest.fixture(autouse=True)
 def _pin_sandbox_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin the execution sandbox so the suite does not depend on the developer's Docker.
@@ -56,9 +62,15 @@ def _pin_sandbox_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     differ between a machine with Docker running and one without. Tests drive trusted
     fake providers, so they opt in explicitly to the subprocess sandbox; the tests that
     exercise the selection policy itself override this with their own monkeypatching.
+
+    Windows has only the Docker sandbox, so there the suite assumes a daemon, and a test
+    that would start a container is skipped at that point.
     """
     from volante.tools import sandbox
 
-    monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
+    monkeypatch.setenv("VOLANTE_SANDBOX", "docker" if os.name == "nt" else "subprocess")
     monkeypatch.delenv("AIORCH_SANDBOX", raising=False)
     sandbox.reset_docker_probe()
+    if os.name == "nt":
+        monkeypatch.setattr(sandbox, "_docker_probe", True)
+        monkeypatch.setattr("volante.tools.docker_sandbox._spawn", _no_container)

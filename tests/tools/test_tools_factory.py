@@ -25,5 +25,5 @@ def test_omits_run_python_when_no_sandbox_is_available(tmp_path: Path) -> None:
 
 
 def test_builds_run_python_for_an_available_sandbox(tmp_path: Path) -> None:
-    tools = build_agentic_tools(tmp_path, sandbox_mode="subprocess")
+    tools = build_agentic_tools(tmp_path, sandbox_mode="docker")
     assert "run_python" in tools

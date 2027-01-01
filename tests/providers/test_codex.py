@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -412,6 +413,14 @@ def test_codex_detected_false_on_nonzero() -> None:
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="Not logged in")
 
     assert codex_detected(run=fake_run) is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="npm installs a .cmd only on Windows")
+def test_codex_detected_when_npm_installed_it(tmp_path, monkeypatch) -> None:
+    (tmp_path / "codex.cmd").write_text("@exit /b 0\n")
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    assert codex_detected() is True
 
 
 def test_codex_detected_false_when_binary_missing() -> None:

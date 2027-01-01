@@ -76,6 +76,16 @@ def test_repeated_writes_replace_rather_than_append(tmp_path: Path) -> None:
     assert path.read_text() == "second"
 
 
+def test_model_code_is_written_byte_for_byte(tmp_path: Path) -> None:
+    # Windows opens a descriptor in text mode, which turns every \n into \r\n.
+    path = tmp_path / "_snippet.py"
+
+    write_model_code(path, "a = 1\nb = 2\n")
+
+    assert path.read_bytes() == b"a = 1\nb = 2\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no file modes")
 def test_the_snippet_is_not_world_readable(tmp_path: Path) -> None:
     path = tmp_path / "_snippet.py"
 
@@ -96,7 +106,6 @@ def test_both_sandboxes_write_through_the_guarded_helper() -> None:
         assert "write_text(code" not in source, f"{module.__name__} writes model code unguarded"
 
 
-@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="POSIX only")
 def test_a_link_planted_between_the_unlink_and_the_open_is_refused(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -165,9 +174,17 @@ def test_a_relative_link_is_refused_too(tmp_path: Path) -> None:
 
 def test_an_ordinary_file_is_read(tmp_path: Path) -> None:
     path = tmp_path / "solution.py"
-    path.write_text("def slugify(t):\n    return t\n")
+    path.write_bytes(b"def slugify(t):\n    return t\n")
 
     assert read_model_file(path, max_bytes=1000) == "def slugify(t):\n    return t\n"
+
+
+def test_a_file_is_read_byte_for_byte(tmp_path: Path) -> None:
+    # In text mode Windows also stops at the first \x1a and drops the rest.
+    path = tmp_path / "solution.py"
+    path.write_bytes(b"a\r\nb\x1ac\n")
+
+    assert read_model_file(path, max_bytes=1000) == "a\r\nb\x1ac\n"
 
 
 def test_a_missing_file_is_absent_not_an_error(tmp_path: Path) -> None:
@@ -181,6 +198,7 @@ def test_reading_is_capped(tmp_path: Path) -> None:
     assert read_model_file(path, max_bytes=100) == "x" * 100
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO files")
 def test_a_fifo_is_refused_rather_than_blocking_forever(tmp_path: Path) -> None:
     # The dangerous case is not just the wrong CONTENT: opening a model-created
     # FIFO for reading blocks until someone writes to it, hanging the evaluator

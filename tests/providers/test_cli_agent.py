@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import gc
 import json
 import os
@@ -26,6 +27,9 @@ from volante.providers.cli_agent import (
     subprocess_cli_runner,
 )
 from volante.types import CanonicalRequest, CanonicalResponse, TextBlock, Usage, text
+
+# taskkill, the way to end a process tree on Windows, takes this long by itself.
+_KILL_S = 4.0 if os.name == "nt" else 0.0
 
 
 async def test_runner_feeds_stdin_and_captures_stdout():
@@ -95,7 +99,7 @@ async def test_runner_streams_lines_to_on_line():
     )
     assert seen == ["a", "b", "c"]
     assert r.returncode == 0
-    assert "a\n" in r.stdout
+    assert r.stdout.splitlines() == ["a", "b", "c"]
 
 
 async def test_runner_early_stop_kills_process_group():
@@ -107,7 +111,7 @@ async def test_runner_early_stop_kills_process_group():
 
     start = time.monotonic()
     r = await subprocess_cli_runner(
-        [sys.executable, "-c", "import time; print('0', flush=True); time.sleep(5)"],
+        [sys.executable, "-c", "import time; print('0', flush=True); time.sleep(30)"],
         stdin="",
         env={"PATH": os.environ.get("PATH", "")},
         timeout=30.0,
@@ -115,9 +119,9 @@ async def test_runner_early_stop_kills_process_group():
     )
     elapsed = time.monotonic() - start
     assert seen == ["0"]
-    assert elapsed < 2.0  # killed immediately, did NOT wait out sleep(5)
+    assert elapsed < 2.0 + _KILL_S  # killed immediately, did NOT wait out sleep(30)
     assert r.timed_out is False
-    assert r.stdout == "0\n"
+    assert r.stdout.splitlines() == ["0"]
 
 
 async def test_stream_large_line_is_relayed_not_errored():
@@ -165,8 +169,7 @@ async def test_stream_on_line_raising_kills_and_reraises():
             on_line=_boom,
         )
     assert pids  # child's own pid was captured before on_line raised
-    with pytest.raises(ProcessLookupError):
-        os.getpgid(pids[0])  # process group is gone -> no orphan
+    assert not _is_running(pids[0]), "the child outlived the error"
 
 
 async def test_stream_timeout_kills():
@@ -205,7 +208,7 @@ async def test_stream_timeout_covers_process_wait_after_stdout_eof():
     )
     elapsed = time.monotonic() - start
 
-    assert elapsed < 2.0
+    assert elapsed < 2.0 + _KILL_S
     assert r.timed_out is True
     assert r.returncode == -9
 
@@ -250,7 +253,7 @@ async def test_timeout_bites_when_a_grandchild_holds_the_pipes():
 
     assert r.timed_out is True
     assert r.returncode == -9
-    assert elapsed < 4.0, f"settle outlived the deadline it enforces: {elapsed:.1f}s"
+    assert elapsed < 4.0 + _KILL_S, f"settle outlived the deadline it enforces: {elapsed:.1f}s"
 
 
 async def test_stream_stays_cancellable_when_a_grandchild_holds_the_pipes():
@@ -279,7 +282,7 @@ async def test_stream_stays_cancellable_when_a_grandchild_holds_the_pipes():
         )
     elapsed = time.monotonic() - start
 
-    assert elapsed < 4.0, f"outer deadline could not recover the run: {elapsed:.1f}s"
+    assert elapsed < 4.0 + _KILL_S, f"outer deadline could not recover the run: {elapsed:.1f}s"
 
 
 async def test_stream_cancel_kills_and_reraises():
@@ -323,6 +326,13 @@ async def _child_pid(pid_file) -> int:
 
 
 def _is_running(pid: int) -> bool:
+    if os.name == "nt":  # os.kill(pid, 0) would send Ctrl-C there
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # query only
+        code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return bool(handle) and code.value == 259  # STILL_ACTIVE
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -366,6 +376,36 @@ async def test_runner_cancellation_during_stdin_backpressure_kills_child(tmp_pat
         await task
 
     assert not _is_running(pid), "cancelled runner left the CLI child orphaned"
+
+
+async def test_cancelling_the_runner_kills_the_grandchild_too(tmp_path):
+    # An npm-installed CLI on Windows is a .cmd that starts node, so the process doing
+    # the work is always a grandchild. Left alone it keeps spending quota.
+    pid_file = tmp_path / "grandchild.pid"
+    spawns = (
+        "import subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, '-c', sys.argv[2], sys.argv[1]])\n"
+        "time.sleep(10)\n"
+    )
+    task = asyncio.ensure_future(
+        subprocess_cli_runner(
+            [sys.executable, "-c", spawns, str(pid_file), _REPORTS_PID_THEN_STALLS],
+            stdin="",
+            env={"PATH": os.environ.get("PATH", "")},
+            timeout=30.0,
+        )
+    )
+    pid = await _child_pid(pid_file)
+    assert _is_running(pid)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    for _ in range(100):  # an orphan is reaped by init, in its own time
+        if not _is_running(pid):
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the grandchild outlived the cancelled run")
 
 
 async def test_runner_cancellation_retrieves_every_future_it_cancelled(tmp_path):
@@ -618,6 +658,31 @@ async def test_child_env_does_not_inherit_unrelated_secret(monkeypatch):
     await provider.complete(_req())
     assert runner.env["HOME"] == "/tmp/volante-home"
     assert "UNRELATED_DATABASE_PASSWORD" not in runner.env
+
+
+async def test_child_env_keeps_what_windows_programs_need(monkeypatch):
+    # Without SystemRoot the `claude` binary refuses every network request and node has
+    # no random source; the profile folder is what HOME is elsewhere.
+    monkeypatch.delenv("VOLANTE_CLI_AGENT_DEPTH", raising=False)
+    monkeypatch.setenv("SYSTEMROOT", "windows-folder")
+    monkeypatch.setenv("USERPROFILE", "profile-folder")
+    runner = _RecordingRunner(_ok_result())
+    provider = CliAgentProvider(_FakeAdapter(), "opus", runner=runner)
+    await provider.complete(_req())
+    assert runner.env["SYSTEMROOT"] == "windows-folder"
+    assert runner.env["USERPROFILE"] == "profile-folder"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="npm installs a .cmd only on Windows")
+async def test_runner_finds_a_cli_that_npm_installed(tmp_path, monkeypatch):
+    (tmp_path / "fakecli.cmd").write_text("@echo off\necho ran %1\n")
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    r = await subprocess_cli_runner(
+        ["fakecli", "--json"], stdin="", env=dict(os.environ), timeout=10.0
+    )
+
+    assert r.stdout.strip() == "ran --json"
 
 
 async def test_child_env_explicit_passthrough(monkeypatch):

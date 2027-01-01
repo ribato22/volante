@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+
 import eval.run as run
 import pytest
 from eval.run import format_report
 
+from eval import calibrate_models
 from volante.registry import Registry
 from volante.router import Router
 from volante.types import Task
@@ -359,3 +362,19 @@ def test_a_single_goal_gets_no_interval_at_all() -> None:
 
     assert "no interval across goals is possible" in text
     assert "95% CI" not in text.split("per-run")[0]
+
+
+def test_eval_refuses_windows_before_paying(monkeypatch) -> None:
+    """The scorer cannot run there, so every model call would be paid for nothing."""
+
+    def _paid(*args, **kwargs):
+        raise AssertionError("a model call was reached")
+
+    monkeypatch.setattr(run, "build_providers_from_env", _paid)
+    monkeypatch.setattr(calibrate_models, "measure", _paid)
+    monkeypatch.setattr("os.name", "nt")
+
+    with pytest.raises(SystemExit, match="needs POSIX"):
+        asyncio.run(run.main([]))
+    with pytest.raises(SystemExit, match="needs POSIX"):
+        calibrate_models.main(["--models", "a,b"])

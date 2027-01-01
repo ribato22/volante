@@ -18,6 +18,8 @@ def _clear_sandbox_env(monkeypatch) -> None:
     monkeypatch.delenv("VOLANTE_SANDBOX", raising=False)
     monkeypatch.delenv("AIORCH_SANDBOX", raising=False)
     sandbox_mod.reset_docker_probe()
+    # The policy of every other system; the two Windows tests switch it on themselves.
+    monkeypatch.setattr(sandbox_mod, "_WINDOWS", False)
 
 
 def _docker(monkeypatch, present: bool) -> None:
@@ -60,6 +62,33 @@ def test_subprocess_requires_an_explicit_opt_in(tmp_path: Path, monkeypatch) -> 
     assert mode == "subprocess"
     assert "host filesystem and network" in reason  # the opt-in states the risk
     assert isinstance(sandbox_for(tmp_path), Sandbox)
+
+
+@pytest.mark.parametrize("mode", [None, "subprocess"])
+def test_subprocess_mode_is_refused_on_windows(tmp_path: Path, monkeypatch, mode) -> None:
+    # It relies on process groups and rlimits, which Windows does not have.
+    _clear_sandbox_env(monkeypatch)
+    _docker(monkeypatch, False)
+    monkeypatch.setattr(sandbox_mod, "_WINDOWS", True)
+    monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
+
+    with pytest.raises(SandboxUnavailableError, match="needs Docker on Windows"):
+        sandbox_for(tmp_path, mode=mode)
+
+
+@pytest.mark.parametrize("choice", ["", "docker", "subprocess"])
+def test_windows_is_never_told_to_choose_the_subprocess_sandbox(monkeypatch, choice) -> None:
+    # Elsewhere that is the advice when Docker is down. Here it cannot be followed.
+    _clear_sandbox_env(monkeypatch)
+    _docker(monkeypatch, False)
+    monkeypatch.setattr(sandbox_mod, "_WINDOWS", True)
+    monkeypatch.setenv("VOLANTE_SANDBOX", choice)
+
+    mode, reason = resolve_sandbox_mode()
+
+    assert mode == "unavailable"
+    assert "needs Docker on Windows" in reason
+    assert "set VOLANTE_SANDBOX=subprocess" not in reason
 
 
 def test_explicit_docker_is_honored_when_the_daemon_answers(tmp_path: Path, monkeypatch) -> None:

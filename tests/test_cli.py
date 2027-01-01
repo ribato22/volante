@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -819,3 +823,67 @@ def test_a_run_priced_at_zero_says_so_next_to_the_zero(monkeypatch, capsys) -> N
     cost = next(i for i, line in enumerate(lines) if line.startswith("billed_usd: $0.000000"))
     assert said == [cost + 2]
     assert "UNPRICED for m:" in lines[said[0]]
+
+
+# --- Windows ------------------------------------------------------------------ #
+_ANSWERS_WITH_AN_ARROW = """
+import volante.cli as cli
+from volante.bootstrap import make_direct_runtime_factory
+from volante.providers.fake import FakeProvider
+from volante.registry import Registry
+from volante.types import CanonicalResponse, ModelInfo, TextBlock, Usage
+
+model = ModelInfo(
+    id="m", provider="fake", strengths={"coding"}, context_window=100_000,
+    max_output_tokens=4_096, supports_tools=False, cost_per_1k_in=0.0, cost_per_1k_out=0.0,
+)
+reply = CanonicalResponse(
+    content=[TextBlock(text="a \u2192 b")], usage=Usage(1, 1), model="m",
+    stop_reason="end_turn", latency_ms=1,
+)
+registry = Registry([model])
+factory = make_direct_runtime_factory(registry, {"m": FakeProvider([reply])}, "m", prefer="quality")
+cli._build = lambda args: (registry, factory())
+raise SystemExit(cli.main(["draw an arrow"]))
+"""
+
+
+def test_piped_output_is_utf8_on_windows() -> None:
+    """A pipe gets the legacy code page there, and it cannot encode most model output.
+
+    The run was paid for before the crash. Other systems use UTF-8 already.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+
+    done = subprocess.run(
+        [sys.executable, "-c", _ANSWERS_WITH_AN_ARROW], capture_output=True, env=env, timeout=60
+    )
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert "a \u2192 b" in done.stdout.decode("utf-8")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows looks in the current folder")
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_a_program_in_the_current_folder_is_not_run(tmp_path: Path, monkeypatch, surface) -> None:
+    """Volante runs inside cloned repos, and one could bring its own docker.exe."""
+    shutil.copy(Path(os.environ["SYSTEMROOT"], "System32", "whoami.exe"), tmp_path / "planted.exe")
+    monkeypatch.chdir(tmp_path)
+    # Registers the restore, then removes it: the surface under test sets it for real.
+    monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "x")
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath")
+    assert subprocess.run(["planted"], capture_output=True).returncode == 0  # Windows' default
+
+    if surface == "cli":
+        assert cli.main(["--usage"]) == 0
+    else:
+        import volante_mcp
+
+        class _Server:
+            def run(self) -> None: ...
+
+        monkeypatch.setattr(volante_mcp, "build_server", _Server)
+        volante_mcp.main()
+
+    with pytest.raises(FileNotFoundError):
+        subprocess.run(["planted"], capture_output=True)
