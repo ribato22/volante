@@ -28,7 +28,7 @@ from volante.inventory import (
     model_list_from_env,
     parse_model_list,
 )
-from volante.projector import Projector
+from volante.projector import PHASE_TIMEOUT_S, Projector
 from volante.providers.base import LLMProvider, ProviderError
 from volante.registry import Registry
 from volante.router import NoEligibleModelError, Router
@@ -373,7 +373,7 @@ def _register_subscription_providers(
                 model,
                 runner=subprocess_cli_runner,
                 tier=tier,
-                timeout=float(_metadata_value(env, "CLAUDE_CODE_TIMEOUT", "120")),
+                timeout=float(_metadata_value(env, "CLAUDE_CODE_TIMEOUT", str(PHASE_TIMEOUT_S))),
                 max_output=max_output,
                 # Replace the CLI's agent persona with the exact Volante phase contract.
                 system_prompt_mode=_metadata_value(
@@ -418,7 +418,7 @@ def _register_subscription_providers(
                 model,
                 runner=subprocess_cli_runner,
                 tier=info.tier,
-                timeout=float(_metadata_value(env, "CODEX_TIMEOUT", "120")),
+                timeout=float(_metadata_value(env, "CODEX_TIMEOUT", str(PHASE_TIMEOUT_S))),
                 max_output=max_output,
             )
             extra_models.append(info)

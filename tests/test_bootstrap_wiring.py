@@ -14,6 +14,7 @@ from volante.bootstrap import (
     make_verified_runtime_factory,
     verify_claude_plan_gate,
 )
+from volante.projector import PHASE_TIMEOUT_S
 from volante.providers.base import ProviderError
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
@@ -58,6 +59,7 @@ def _clear_all_provider_env(monkeypatch) -> None:
         "CODEX_TIER",
         "CODEX_CONTEXT",
         "CODEX_MAX_OUTPUT",
+        "CODEX_TIMEOUT",
     ):
         monkeypatch.delenv(k, raising=False)
     for n in ("", "_2", "_3", "_4"):
@@ -265,6 +267,20 @@ def test_subscription_model_info_comes_from_shared_seed_helpers(monkeypatch):
     expected_cx = build_codex_model({"CODEX_TIER": "3"})
     assert cx.context_window == expected_cx.context_window == 256_000
     assert cx.strengths == expected_cx.strengths
+
+
+def test_a_subscription_cli_has_as_long_as_the_engine_gives_a_phase(monkeypatch):
+    """It was stopped after 120 seconds in all, thinking included."""
+    _clear_all_provider_env(monkeypatch)
+    monkeypatch.setenv("CLAUDE_CODE_ENABLED", "1")
+    monkeypatch.setenv("CODEX_ENABLED", "1")
+    monkeypatch.setenv("CODEX_TIER", "3")
+    monkeypatch.setattr(bootstrap, "_detect_cli", lambda binary: binary == "claude")
+    monkeypatch.setattr("volante.providers.codex.codex_detected", lambda: True)
+    _registry, providers, _baseline = build_providers_from_env(include_subscription=True)
+
+    assert providers["claude-code/opus"].timeout == PHASE_TIMEOUT_S
+    assert providers["codex/default"].timeout == PHASE_TIMEOUT_S
 
 
 def test_subscription_never_displaces_card_baseline(monkeypatch):

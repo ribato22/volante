@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from volante.projector import PHASE_TIMEOUT_S
 from volante.providers.base import OnText, ProviderError
 from volante.types import CanonicalRequest, CanonicalResponse, TextBlock, Usage
 
@@ -28,7 +29,7 @@ _CAPTURE_LIMIT = 16 * 1024 * 1024
 # _BoundedCapture caps the raw stdout copy, but CliAgentProvider.stream kept its own
 # unbounded lists of every decoded line and every text delta, so the runner's ceiling
 # bounded nothing: a real subprocess retained 283 MiB and peaked at 927 MiB inside a
-# four-second window, and the default timeout is 120 seconds. Same number as the
+# four-second window, and the default timeout is 15 minutes. Same number as the
 # capture limit on purpose — two copies of the same stream deserve the same ceiling.
 _STREAM_RETENTION_LIMIT = _CAPTURE_LIMIT
 _TRUNCATION_MARKER = b"\n...[CLI output truncated; tail retained]...\n"
@@ -448,7 +449,7 @@ class CliAgentProvider:
         *,
         runner: CliRunner,
         tier: int = 4,
-        timeout: float = 120.0,
+        timeout: float = PHASE_TIMEOUT_S,
         max_output: int = 4096,  # conservative; CLI ignores req.max_tokens
         system_prompt_mode: str = "replace",  # "replace" (default) | "append"; see bootstrap
         concurrency: int = 1,  # per-provider cap, nested in fan-out sem

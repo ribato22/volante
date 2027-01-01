@@ -236,7 +236,7 @@ async def test_timeout_bites_when_a_grandchild_holds_the_pipes():
     """The runner's own deadline must survive its own cleanup.
 
     Without a bound on the post-kill settle the call runs until the GRANDCHILD exits,
-    so `timeout` stops meaning anything: the configured 120 s provider deadline is
+    so `timeout` stops meaning anything: the configured provider deadline is
     silently replaced by however long some detached helper decides to live.
     """
     start = time.monotonic()
@@ -869,7 +869,7 @@ async def test_stream_retention_is_bounded_and_says_so(monkeypatch):
     # kept its OWN copy of every decoded line and every text delta with no bound at
     # all. Measured against a real subprocess: 283 MiB retained and a 927 MiB peak in
     # a four-second window, against that 16 MiB ceiling — and the default timeout is
-    # 120 seconds.
+    # 15 minutes.
     monkeypatch.delenv("VOLANTE_CLI_AGENT_DEPTH", raising=False)
     monkeypatch.setattr(cli_agent, "_STREAM_RETENTION_LIMIT", 1000)
     lines = [json.dumps({"type": "text", "text": "z" * 200}) + "\n" for _ in range(100)]
