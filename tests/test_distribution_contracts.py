@@ -239,8 +239,10 @@ def test_every_distribution_launch_pins_the_shipped_mcp_entrypoint() -> None:
         {"type": "named", "name": "--from", "value": PINNED_MCP_PACKAGE},
         {"type": "positional", "value": "volante-mcp"},
     ]
-    assert PINNED_MCP_PACKAGE in (ROOT / "plugins/volante/README.md").read_text()
-    assert PINNED_MCP_PACKAGE in (ROOT / "mcpb/README.md").read_text()
+    # Every pin, not just one: the main README still said 0.9.0 through all of 0.10.0.
+    for path in ("README.md", "mcpb/README.md", "plugins/volante/README.md"):
+        pins = set(re.findall(r"volante\[mcp\]==[\w.]+", (ROOT / path).read_text(encoding="utf-8")))
+        assert pins == {PINNED_MCP_PACKAGE}, path
 
     marketplace = _json(".claude-plugin/marketplace.json")
     assert marketplace["plugins"][0]["source"] == "./plugins/volante"

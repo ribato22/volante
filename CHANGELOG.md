@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-01
+
+**Claude API calls work again on a fresh install.**
+
+### Fixed
+- **Every Claude API call from a fresh install failed before it was sent.** `anthropic`
+  2.0.0 (2026-10-21) removed `temperature`, which Volante passed on every call, so
+  `ANTHROPIC_API_KEY` users got a `TypeError`. With an older SDK the request went out and
+  Claude 4.7 and later rejected it with a 400. Volante no longer sends it. Subscription
+  use through `claude -p` does not go through this SDK and was not affected.
+- **OpenAI reasoning models work through the OpenAI-compatible slots.** When a model
+  rejects `max_tokens` or `temperature` by name, Volante switches to
+  `max_completion_tokens` or drops the temperature, sends the request again, and remembers
+  for the rest of the process. Every other endpoint gets the request it got before.
+- **Claude 5.1, 5.2, 5.5 and 5.6 models have real limits and prices.** They used the
+  fallback for unknown models: answers cut at 8,192 tokens, and priced at the top of the
+  table.
+- **Planning, synthesis and the `--verify` checks leave room for a model that thinks
+  first.** Thinking counts toward the output limit and every Claude 5 model thinks. The
+  limits were 2,048 tokens (900 for the checks); all three are now 8,192, still bounded by
+  what the model allows.
+- **A sandbox timeout holds on Python 3.13.** It overran by five seconds when the code
+  under test left a process holding its output open.
+- The README's MCP install commands pinned 0.9.0 throughout 0.10.0. A contract test now
+  checks every documented pin.
+
+### Changed
+- **The default Claude API model is `claude-opus-5-6`**, was `claude-opus-4-8`: $4 in and
+  $20 out per million tokens instead of $5 and $25. It requires 30-day data retention; an
+  organisation on zero data retention should set `ANTHROPIC_MODEL=claude-opus-5-5`.
+- `anthropic` and `openai` now have upper bounds (`<3`, `<4`), and CI runs both adapters
+  through the newest allowed releases every week.
+
 ## [0.10.0] - 2026-08-15
 
 **Routing sees depth, calibration learns from real use, and the wallet is protected.**

@@ -25,9 +25,8 @@ downward, the gaps still unmeasured (aggregated latency, wider inventory), and t
 ## docs/release-checklist.md
 
 The coordinated version bump (P2#6): every surface that names the version — Python
-package, Smithery pin, MCP registry pin, manifest, changelog, tag — plus the fresh
-build/smoke-install/registry-validation sequence and the held decisions (version
-number proposal: 0.10.0) that need the maintainer before tagging.
+package, Smithery pin, MCP registry pin, manifest, plugin, READMEs, changelog, tag — plus
+the fresh build/smoke-install/registry-validation sequence.
 
 ---
 
