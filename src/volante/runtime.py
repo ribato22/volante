@@ -753,9 +753,9 @@ class Runtime:
                         last_err = err
                         note_failure(model_id, err)
                         # A blank completion advances to the next candidate at once.
-                        # Retrying is the one response that cannot help — at
-                        # temperature 0 the same model returns the same nothing, and
-                        # each attempt is billed — and failing the run discards every
+                        # Retrying is the response least likely to help — the same
+                        # model tends to return the same nothing, and each attempt
+                        # is billed — and failing the run discards every
                         # sibling artifact already paid for. This is what the synthesis
                         # path has always done with the identical condition.
                         if isinstance(err, EmptyOutputError):

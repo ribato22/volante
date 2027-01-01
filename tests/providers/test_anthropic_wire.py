@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from volante.providers.anthropic import AnthropicProvider
-from volante.types import CanonicalRequest, text
+from volante.types import CanonicalRequest, ToolSpec, text
 
 
 def _reply(body: dict[str, Any]) -> tuple[int, Any]:
@@ -51,7 +51,12 @@ async def test_claude_request_carries_no_sampling_parameters(mode, wire_server, 
     provider = AnthropicProvider(api_key="test-key", model="claude-opus-5-6")
     # 128k is what a direct answer asks for. Without a client timeout the SDK refuses a
     # non-streaming request that large.
-    req = CanonicalRequest(messages=[text("user", "hi")], max_tokens=128_000, temperature=0.0)
+    req = CanonicalRequest(
+        messages=[text("system", "be brief"), text("user", "hi")],
+        max_tokens=128_000,
+        temperature=0.0,
+        tools=[ToolSpec("read_file", "Read a file", {"type": "object"})],
+    )
 
     if mode == "stream":
         resp = await provider.stream(req, lambda _delta: None)
@@ -61,3 +66,5 @@ async def test_claude_request_carries_no_sampling_parameters(mode, wire_server, 
     assert resp.content[0].text == "ok"
     assert resp.stop_reason == "end_turn"
     assert not {"temperature", "top_p", "top_k"} & server.bodies[0].keys()
+    assert server.bodies[0]["system"] == "be brief"
+    assert server.bodies[0]["tools"][0]["name"] == "read_file"

@@ -322,16 +322,19 @@ ANTHROPIC_TABLE_FACTS: dict[str, tuple[int, int, float, float]] = {
     "claude-opus-4-8": (1_000_000, 128_000, 0.005, 0.025),
     "claude-opus-4-7": (1_000_000, 128_000, 0.005, 0.025),
     "claude-opus-4-6": (1_000_000, 128_000, 0.005, 0.025),
-    "claude-sonnet-5": (1_000_000, 128_000, 0.003, 0.015),
     "claude-sonnet-4-6": (1_000_000, 128_000, 0.003, 0.015),
     "claude-haiku-4-5": (200_000, 64_000, 0.001, 0.005),
     # Read 2027-01-01 from the same pricing page and /docs/en/about-claude/models/overview.
     "claude-fable-5-2": (1_000_000, 128_000, 0.008, 0.040),
+    "claude-mythos-5-2": (1_000_000, 128_000, 0.008, 0.040),
     "claude-fable-5-1": (1_000_000, 128_000, 0.010, 0.050),
+    "claude-mythos-5-1": (1_000_000, 128_000, 0.010, 0.050),
     "claude-opus-5-6": (1_000_000, 128_000, 0.004, 0.020),
     "claude-opus-5-5": (1_000_000, 128_000, 0.004, 0.020),
     "claude-sonnet-5-6": (1_000_000, 128_000, 0.002, 0.010),
     "claude-sonnet-5-5": (1_000_000, 128_000, 0.002, 0.010),
+    # Its launch price became the standard price; the announced rise to $3/$15 was dropped.
+    "claude-sonnet-5": (1_000_000, 128_000, 0.002, 0.010),
     # Two published rates: $0.10/$0.50 up to 100k prompt tokens, $0.50/$2.50 above.
     "claude-haiku-5-5": (1_000_000, 128_000, 0.0005, 0.0025),
 }

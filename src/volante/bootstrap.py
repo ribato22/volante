@@ -123,15 +123,15 @@ _ANTHROPIC_FACTS: dict[str, tuple[int, int, float, float]] = {
     "claude-opus-4-8": (1_000_000, 128_000, 0.005, 0.025),
     "claude-opus-4-7": (1_000_000, 128_000, 0.005, 0.025),
     "claude-opus-4-6": (1_000_000, 128_000, 0.005, 0.025),
-    # Sonnet 5 has a lower introductory rate that expires; the standard rate is
-    # stored so the estimate can never come in under the real bill.
-    "claude-sonnet-5": (1_000_000, 128_000, 0.003, 0.015),
+    "claude-sonnet-5": (1_000_000, 128_000, 0.002, 0.010),
     "claude-sonnet-4-6": (1_000_000, 128_000, 0.003, 0.015),
     "claude-haiku-4-5": (200_000, 64_000, 0.001, 0.005),
-    # Read 2027-01-01. Haiku 5.5 costs less below 100k prompt tokens; the rate above it
-    # is stored for the same reason as Sonnet 5's.
+    # Read 2027-01-01. Haiku 5.5 is cheaper up to 100k prompt tokens; the rate above that
+    # is stored, so the estimate can never come in under the real bill.
     "claude-fable-5-2": (1_000_000, 128_000, 0.008, 0.040),
+    "claude-mythos-5-2": (1_000_000, 128_000, 0.008, 0.040),
     "claude-fable-5-1": (1_000_000, 128_000, 0.010, 0.050),
+    "claude-mythos-5-1": (1_000_000, 128_000, 0.010, 0.050),
     "claude-opus-5-6": (1_000_000, 128_000, 0.004, 0.020),
     "claude-opus-5-5": (1_000_000, 128_000, 0.004, 0.020),
     "claude-sonnet-5-6": (1_000_000, 128_000, 0.002, 0.010),

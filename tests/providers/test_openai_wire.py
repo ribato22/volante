@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from volante.providers.base import ProviderError
 from volante.providers.openai_compat import OpenAICompatProvider
-from volante.types import CanonicalRequest, text
+from volante.types import CanonicalRequest, ToolSpec, text
 
-REQ = CanonicalRequest(messages=[text("user", "hi")], max_tokens=64, temperature=0.0)
+REQ = CanonicalRequest(
+    messages=[text("system", "be brief"), text("user", "hi")],
+    max_tokens=64,
+    temperature=0.0,
+    tools=[ToolSpec(name="read_file", description="Read a file", input_schema={"type": "object"})],
+)
 
 
 def _permissive(body: dict[str, Any]) -> tuple[int, Any]:
@@ -87,15 +93,39 @@ async def test_permissive_endpoint_still_gets_both_parameters(mode, wire_server)
     await _call(_provider(server), mode)
     assert server.bodies[0]["temperature"] == 0.0
     assert server.bodies[0]["max_tokens"] == REQ.max_tokens
+    assert server.bodies[0]["tools"][0]["function"]["name"] == "read_file"
     assert len(server.bodies) == 1
 
 
-@pytest.mark.parametrize("param", [None, "messages", "max_tokens"])
-async def test_a_400_the_adapter_cannot_fix_is_reported_not_retried_forever(param, wire_server):
-    # "max_tokens" here is a server that keeps blaming it after it is gone.
-    server = wire_server(lambda _body: _bad_request(param, None, "nope"))
+async def test_a_limit_above_the_model_maximum_does_not_drop_the_cap(wire_server):
+    """A server that ignores unknown fields would answer `max_completion_tokens` uncapped."""
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        if body.get("max_tokens", 0) > 4096:
+            return _bad_request("max_tokens", "invalid_value", "max_tokens is too large: 8192.")
+        return _permissive(body)
+
+    server = wire_server(reply)
+    provider = _provider(server)
+    with pytest.raises(ProviderError):
+        await provider.complete(replace(REQ, max_tokens=8192))
+    await provider.complete(REQ)
+    assert [body.get("max_tokens") for body in server.bodies] == [8192, REQ.max_tokens]
+
+
+@pytest.mark.parametrize(
+    ("param", "code", "requests"),
+    [
+        (None, None, 1),
+        ("messages", "unsupported_value", 1),
+        # A server that keeps blaming a parameter after it is gone.
+        ("max_tokens", "unsupported_parameter", 2),
+    ],
+)
+async def test_a_400_the_adapter_cannot_fix_is_reported(param, code, requests, wire_server):
+    server = wire_server(lambda _body: _bad_request(param, code, "nope"))
     with pytest.raises(ProviderError) as exc:
         await _provider(server).complete(REQ)
     assert exc.value.status == 400
     assert not exc.value.retryable
-    assert len(server.bodies) == (2 if param == "max_tokens" else 1)
+    assert len(server.bodies) == requests

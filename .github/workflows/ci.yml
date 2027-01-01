@@ -5,7 +5,8 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # An upstream release can break fresh installs while nobody pushes here.
+    # An upstream release can break fresh installs while nobody pushes here. GitHub turns
+    # this off after 60 days without repository activity: `gh workflow enable ci.yml`.
     - cron: "17 3 * * 1"
 
 # Least privilege: CI only needs to read the repo contents.

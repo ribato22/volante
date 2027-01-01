@@ -90,10 +90,10 @@ class EmptyOutputError(ProviderError):
     for and returns nothing.
 
     `retryable=False` deliberately, even though the condition is not the caller's
-    fault: retrying is the one response that cannot help. Volante runs at temperature
-    0, so the same model given the same prompt returns the same nothing, and each
-    attempt is billed. Runtime reroutes on this directly, which is also what the
-    synthesis path has always done — fail over at once, never retry in place.
+    fault: retrying in place is the response least likely to help. The same model given
+    the same prompt tends to return the same nothing, and each attempt is billed.
+    Runtime reroutes on this directly, which is also what the synthesis path has always
+    done — fail over at once, never retry in place.
     """
 
     error_code = "invalid_output"

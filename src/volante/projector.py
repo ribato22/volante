@@ -10,9 +10,10 @@ _CHARS_PER_TOKEN = 4
 
 # Output ceiling for the calls that write something short: the plan, the synthesis and the
 # verifier's checks. Thinking counts toward `max_tokens` and every Claude 5 model thinks
-# first, so sizing this to the answer alone (it was 2048, and 900 for the checks) can leave
-# nothing to write it with. At realistic generation rates 8192 still finishes inside
-# Runtime's 180 s synthesis deadline, where a model's own 64k/128k limit would not.
+# first, so sizing this to the answer alone (it was 2048 for the plan, 900 for the checks)
+# can leave nothing to write it with. A model's own 64k/128k limit would not finish inside
+# the providers' 120 s timeout or Runtime's 180 s synthesis deadline. Filling 8192 does, from
+# about 70 tokens a second.
 PHASE_MAX_OUTPUT_TOKENS = 8_192
 
 

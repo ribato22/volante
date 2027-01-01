@@ -44,6 +44,17 @@ def _canonical_stop_reason(finish_reason: object) -> str:
     return _FINISH_REASON_MAP.get(finish_reason, finish_reason)
 
 
+# (parameter, error code) pairs meaning "this model does not take it". Any other 400 about
+# `max_tokens`, such as a value over the limit, has to surface: switching the name would
+# drop the cap on a server that ignores `max_completion_tokens`.
+_UNSUPPORTED: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("max_tokens", "unsupported_parameter"),
+        ("temperature", "unsupported_parameter"),
+        ("temperature", "unsupported_value"),
+    }
+)
+
 # Transient HTTP statuses worth retrying.
 _RETRYABLE_STATUSES: frozenset[int] = frozenset({408, 409, 429})
 
@@ -234,7 +245,7 @@ class OpenAICompatProvider:
                 # Checked against what THIS call sent, not `_rejected`: a parallel call may
                 # have recorded the same rejection first. It also ends the loop, because a
                 # recorded parameter is not sent again.
-                if err.param not in ("max_tokens", "temperature") or err.param not in kwargs:
+                if (err.param, err.code) not in _UNSUPPORTED or err.param not in kwargs:
                     raise
                 self._rejected.add(err.param)
 

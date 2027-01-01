@@ -17,16 +17,18 @@ All notable changes to this project are documented here. The format is based on
   Claude 4.7 and later rejected it with a 400. Volante no longer sends it. Subscription
   use through `claude -p` does not go through this SDK and was not affected.
 - **OpenAI reasoning models work through the OpenAI-compatible slots.** When a model
-  rejects `max_tokens` or `temperature` by name, Volante switches to
+  answers that it does not support `max_tokens` or `temperature`, Volante switches to
   `max_completion_tokens` or drops the temperature, sends the request again, and remembers
-  for the rest of the process. Every other endpoint gets the request it got before.
+  for the rest of the process. Every other endpoint still gets both parameters.
 - **Claude 5.1, 5.2, 5.5 and 5.6 models have real limits and prices.** They used the
   fallback for unknown models: answers cut at 8,192 tokens, and priced at the top of the
-  table.
+  table. Sonnet 5 is now counted at $2 in and $10 out per million tokens, not $3 and $15:
+  Anthropic dropped the announced increase.
 - **Planning, synthesis and the `--verify` checks leave room for a model that thinks
-  first.** Thinking counts toward the output limit and every Claude 5 model thinks. The
-  limits were 2,048 tokens (900 for the checks); all three are now 8,192, still bounded by
-  what the model allows.
+  first.** Thinking counts toward the output limit and every Claude 5 model thinks.
+  Planning was limited to 2,048 tokens, synthesis to between 2,048 and 8,192 depending on
+  the artifacts, and the checks to 900. All three are now 8,192, still bounded by what the
+  model allows.
 - **A sandbox timeout holds on Python 3.13.** It overran by five seconds when the code
   under test left a process holding its output open.
 - The README's MCP install commands pinned 0.9.0 throughout 0.10.0. A contract test now
@@ -34,10 +36,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 - **The default Claude API model is `claude-opus-5-6`**, was `claude-opus-4-8`: $4 in and
-  $20 out per million tokens instead of $5 and $25. It requires 30-day data retention; an
-  organisation on zero data retention should set `ANTHROPIC_MODEL=claude-opus-5-5`.
-- `anthropic` and `openai` now have upper bounds (`<3`, `<4`), and CI runs both adapters
-  through the newest allowed releases every week.
+  $20 out per million tokens instead of $5 and $25. It requires 30-day data retention
+  unless Anthropic lets your organisation use it without. On zero data retention, set
+  `ANTHROPIC_MODEL=claude-opus-5-5`, which costs the same.
+- **Claude models older than 4.7 run at Claude's default temperature.** They accept the
+  parameter, and with an older SDK Volante asked for 0 when planning and writing checks and
+  0.7 otherwise.
+- `anthropic` and `openai` now have upper bounds (`<3`, `<4`), and a weekly CI run puts both
+  adapters through the newest allowed releases.
 
 ## [0.10.0] - 2026-08-15
 

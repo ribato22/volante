@@ -35,3 +35,6 @@ the changelog and the tag are checked by nobody until the release runs.
    Verify: `curl https://pypi.org/integrity/volante/X.Y.Z/<filename>/provenance`.
 5. Validate the published artifacts: `volante-mcp` registry pin (`server.json`),
    Smithery pin, and the wheel install from PyPI (not the local dist) once surfaced.
+6. Check that the weekly CI run is on (`gh workflow list --all`). It is what notices an
+   upstream release that breaks fresh installs, and GitHub disables it after 60 days without
+   repository activity. `gh workflow enable ci.yml` turns it back on.
