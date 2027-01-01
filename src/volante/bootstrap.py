@@ -620,9 +620,11 @@ def build_providers_from_env(
 
 
 def _temperature_controllable(registry: Registry, model_id: str) -> bool:
-    """True iff the model honors req.temperature. Subscription CLI agents (billing
-    plan_included/plan_credit) ignore temperature (§8.3) and so cannot deliver the
-    deterministic temperature=0.0 the planner needs; card-billed API/Ollama/free-tier can."""
+    """True iff the model is card-billed, which is what lets it plan without a live probe.
+    Ollama and OpenAI-compatible endpoints get the planner's temperature=0.0; Claude and
+    OpenAI reasoning models no longer take it and rely on the planner's own retries.
+    Subscription CLI agents (plan_included/plan_credit) ignore it too, and wrap the model in
+    an agent (§8.3), so they have to pass the compatibility gate first."""
     return registry.get(model_id).billing == "card"
 
 
@@ -731,7 +733,7 @@ async def ensure_subscription_planner_compatible(
 ) -> str:
     """Return the selected planner id after enforcing the live subscription gate.
 
-    API/local planners honor ``temperature=0`` and need no compatibility probe.
+    API/local planners need no compatibility probe.
     When a subscription CLI is the only available planner, fail closed unless one
     live response survives the production plan parser. Keeping this policy here,
     next to planner selection, prevents CLI/MCP/Web UI entrypoints from drifting.

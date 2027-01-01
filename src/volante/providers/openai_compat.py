@@ -5,8 +5,9 @@ import inspect
 import json
 import time
 from dataclasses import dataclass
+from typing import Any
 
-from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
+from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, BadRequestError
 
 from volante.providers.base import (
     ProviderError,
@@ -190,16 +191,22 @@ class OpenAICompatProvider:
             timeout=timeout,
             max_retries=0,
         )
+        self._rejected: set[str] = set()
 
-    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
-        create_kwargs: dict = {
+    def _request_kwargs(self, req: CanonicalRequest) -> dict[str, Any]:
+        """Wire arguments for `req`, without the parameters this model has rejected."""
+        limit = self.config.output_tokens_param
+        if limit in self._rejected:
+            limit = "max_completion_tokens"
+        kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": _to_chat_messages(req.messages),
-            "temperature": req.temperature,
-            self.config.output_tokens_param: req.max_tokens,
+            limit: req.max_tokens,
         }
+        if "temperature" not in self._rejected:
+            kwargs["temperature"] = req.temperature
         if req.tools:
-            create_kwargs["tools"] = [
+            kwargs["tools"] = [
                 {
                     "type": "function",
                     "function": {
@@ -210,10 +217,31 @@ class OpenAICompatProvider:
                 }
                 for t in req.tools
             ]
-            create_kwargs["tool_choice"] = "auto"
+            kwargs["tool_choice"] = "auto"
+        return kwargs
+
+    async def _create(self, req: CanonicalRequest, **extra: Any) -> Any:
+        """Send `req`; when a 400 names a parameter the model does not take, adapt and resend.
+
+        Reasoning models reject `max_tokens` and any `temperature` but 1. The 400 is not
+        billed and the answer is remembered, so a model costs at most two extra round trips.
+        """
+        while True:
+            kwargs = self._request_kwargs(req)
+            try:
+                return await self._client.chat.completions.create(**kwargs, **extra)
+            except BadRequestError as err:
+                # Checked against what THIS call sent, not `_rejected`: a parallel call may
+                # have recorded the same rejection first. It also ends the loop, because a
+                # recorded parameter is not sent again.
+                if err.param not in ("max_tokens", "temperature") or err.param not in kwargs:
+                    raise
+                self._rejected.add(err.param)
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         start = time.monotonic()
         try:
-            resp = await self._client.chat.completions.create(**create_kwargs)
+            resp = await self._create(req)
         except Exception as err:
             raise _to_provider_error(err, self.billing) from err
         latency_ms = int((time.monotonic() - start) * 1000)
@@ -264,28 +292,6 @@ class OpenAICompatProvider:
         )
 
     async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
-        create_kwargs: dict = {
-            "model": self.model,
-            "messages": _to_chat_messages(req.messages),
-            "temperature": req.temperature,
-            self.config.output_tokens_param: req.max_tokens,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
-        if req.tools:
-            create_kwargs["tools"] = [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.input_schema,
-                    },
-                }
-                for t in req.tools
-            ]
-            create_kwargs["tool_choice"] = "auto"
-
         start = time.monotonic()
         text_parts: list[str] = []
         tool_acc: dict[int, dict] = {}
@@ -294,7 +300,7 @@ class OpenAICompatProvider:
         usage_obj = None
         model_name = self.model
         try:
-            stream = await self._client.chat.completions.create(**create_kwargs)
+            stream = await self._create(req, stream=True, stream_options={"include_usage": True})
             # finally closes the stream on a NORMAL exit, on early-stop (break), AND on
             # CancelledError (timeout) -> the connection does not leak.
             try:

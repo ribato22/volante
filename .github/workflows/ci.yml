@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # An upstream release can break fresh installs while nobody pushes here.
+    - cron: "17 3 * * 1"
 
 # Least privilege: CI only needs to read the repo contents.
 permissions:
@@ -89,3 +92,12 @@ jobs:
           # And prove the console script starts rather than dying on an import.
           /tmp/volante-mcp-venv/bin/volante-mcp --help >/dev/null 2>&1 \
             || /tmp/volante-mcp-venv/bin/python -c "from volante_mcp import main; print('entrypoint OK')"
+
+      - name: Provider adapters work with the newest SDKs, not the lockfile
+        # Same gap as above: anthropic 2.0.0 removed `temperature`, so every Claude call
+        # from a fresh install failed while the locked test job stayed green.
+        run: |
+          /tmp/volante-mcp-venv/bin/pip install --quiet pytest pytest-asyncio
+          /tmp/volante-mcp-venv/bin/pip list 2>/dev/null | grep -E "^(anthropic|openai) "
+          /tmp/volante-mcp-venv/bin/python -m pytest -q \
+            tests/providers/test_anthropic_wire.py tests/providers/test_openai_wire.py

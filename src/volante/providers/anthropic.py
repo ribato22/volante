@@ -163,12 +163,13 @@ class AnthropicProvider:
         # calls, latency, cost, or subscription-budget accounting.
         self._client = anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=0)
 
+    # `req.temperature` is not sent: Claude 4.7+ answers any value but 1 with a 400, and
+    # the SDK dropped the argument in 2.0.0.
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         system_text, messages = _split_messages(req.messages)
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": req.max_tokens,
-            "temperature": req.temperature,
             "messages": messages,
         }
         if system_text:
@@ -205,7 +206,6 @@ class AnthropicProvider:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": req.max_tokens,
-            "temperature": req.temperature,
             "messages": messages,
         }
         if system_text:
