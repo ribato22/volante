@@ -62,7 +62,7 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
   no-key demo.
 - **Answers you can check.** `volante --verify` derives `assert` statements from your goal, runs
   them against the result in the sandbox, and prints which passed and which failed — with the check
-  text, not a badge, because a failing check is often the CHECK being wrong and only the line shows
+  text, not a badge, because a failing check can be the CHECK being wrong and only the line shows
   that. It reports three states, including "not enough evidence" when your goal states no expected
   result. Measured: 0 false positives and 0 false negatives across 8 goals against a coarse defect,
   5 of 6 caught against edit-shaped ones. A clean report is evidence, not a guarantee.

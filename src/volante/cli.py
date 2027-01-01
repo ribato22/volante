@@ -61,7 +61,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             "check the answer by RUNNING it: derive assertions from your goal, execute "
             "them against the result in the sandbox, and report which passed. Costs one "
             "extra model call. A clean report is evidence, not a guarantee — measured "
-            "against edit-shaped defects it caught 5 of 6 — and a failing check is often "
+            "against edit-shaped defects it caught 5 of 6 — and a failing check can be "
             "the CHECK being wrong. Read them; do not just count them"
         ),
     )
