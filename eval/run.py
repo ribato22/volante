@@ -85,6 +85,11 @@ def _pooled_delta(per_goal: list[dict], key: str) -> str | None:
             f"  {verdict}. Smallest effect this many goals could have detected: "
             f"±{by_goal.detectable:.3f}"
         )
+        gains = [other - base for base, other in zip(goal_base, goal_other, strict=True)]
+        better, worse = sum(d > 1e-9 for d in gains), sum(d < -1e-9 for d in gains)
+        lines.append(
+            f"  better on {better} goals, equal on {len(gains) - better - worse}, worse on {worse}"
+        )
     else:
         lines.append(
             f"only {len(goal_base)} goal(s): no interval across goals is possible, and "

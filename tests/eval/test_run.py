@@ -416,6 +416,7 @@ def test_a_published_table_can_be_rebuilt_without_paying(capsys, monkeypatch) ->
 
     out = capsys.readouterr().out
     assert "-0.034  [95% CI -0.113, +0.045]  n=6 GOALS" in out
+    assert "better on 0 goals, equal on 4, worse on 2" in out  # "wins" also counts the cheaper
     assert "agentic - baseline" in out
 
 
