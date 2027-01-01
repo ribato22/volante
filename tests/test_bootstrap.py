@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 from volante.bootstrap import (
@@ -90,3 +94,28 @@ def test_empty_required_compat_model_remains_invalid():
                 "OPENAI_COMPAT_MODEL": "",
             }
         )
+
+
+@pytest.mark.parametrize(
+    ("setting", "sdk"),
+    [
+        ({"ANTHROPIC_API_KEY": "k"}, "anthropic"),
+        ({"OPENAI_COMPAT_BASE_URL": "http://127.0.0.1:9/v1", "OPENAI_COMPAT_MODEL": "m"}, "openai"),
+        ({"MOONSHOT_API_KEY": "k"}, "openai"),
+        ({"OLLAMA_BASE_URL": "http://127.0.0.1:9/v1"}, "openai"),
+    ],
+)
+def test_only_the_sdk_in_use_is_loaded(setting: dict[str, str], sdk: str) -> None:
+    """Loading both took 2.8 seconds on Windows, before every run and every refusal."""
+    code = (
+        "import sys; from volante.bootstrap import build_providers_from_env as b; b(); "
+        "print(*[name for name in ('anthropic', 'openai') if name in sys.modules])"
+    )
+    others = ("ANTHROPIC_", "OPENAI_", "MOONSHOT_", "OLLAMA_")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(others)}
+
+    out = subprocess.run(
+        [sys.executable, "-c", code], env={**env, **setting}, capture_output=True, text=True
+    )
+
+    assert out.stdout.split() == [sdk], out.stderr

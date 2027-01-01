@@ -472,9 +472,13 @@ def build_providers_from_env(
     MOONSHOT_BASE_URL), and OLLAMA_BASE_URL. The registry is trimmed down to only the
     models that have a provider, so the Router never routes to a model with no backend.
     Baseline priority: Anthropic > OPENAI_COMPAT (slot 1 first) > Moonshot > Ollama.
-    Provider imports are lazy so `import volante.bootstrap` stays light/zero-network."""
-    from volante.providers.anthropic import AnthropicProvider
-    from volante.providers.openai_compat import OpenAICompatProvider
+    Provider imports are lazy so `import volante.bootstrap` stays light/zero-network, and
+    only the SDK in use is loaded: on Windows the two take about 3 seconds."""
+
+    def openai_compat(base_url: str, api_key: str, model: str) -> LLMProvider:
+        from volante.providers.openai_compat import OpenAICompatProvider
+
+        return OpenAICompatProvider(base_url=base_url, api_key=api_key, model=model)
 
     env = dict(os.environ)
     providers: dict[str, LLMProvider] = {}
@@ -483,6 +487,8 @@ def build_providers_from_env(
 
     anthropic_key = env.get("ANTHROPIC_API_KEY")
     if anthropic_key:
+        from volante.providers.anthropic import AnthropicProvider
+
         models = model_list_from_env(
             env,
             "ANTHROPIC_MODELS",
@@ -510,7 +516,7 @@ def build_providers_from_env(
                 f"duplicate model_id {info.id!r} across OpenAI-compat slots; "
                 "set a distinct *_NAME per slot"
             )
-        providers[info.id] = OpenAICompatProvider(base_url=base_url, api_key=api_key, model=wire)
+        providers[info.id] = openai_compat(base_url, api_key, wire)
         extra_models.append(info)  # its own ModelInfo -> registry (correct pricing/context)
         if baseline_model_id is None:  # slot 1 first -> baseline among the compat slots
             baseline_model_id = info.id
@@ -538,9 +544,7 @@ def build_providers_from_env(
         for wire, mid in zip(models, names, strict=True):
             if mid in providers:
                 raise RuntimeError(f"duplicate configured model_id {mid!r}")
-            providers[mid] = OpenAICompatProvider(
-                base_url=base_url, api_key=moonshot_key, model=wire
-            )
+            providers[mid] = openai_compat(base_url, moonshot_key, wire)
             extra_models.append(
                 _compat_family_model_info(
                     model_id=mid,
@@ -582,7 +586,7 @@ def build_providers_from_env(
         for wire, mid in zip(models, names, strict=True):
             if mid in providers:
                 raise RuntimeError(f"duplicate configured model_id {mid!r}")
-            providers[mid] = OpenAICompatProvider(base_url=ollama_base, api_key=api_key, model=wire)
+            providers[mid] = openai_compat(ollama_base, api_key, wire)
             extra_models.append(
                 _compat_family_model_info(
                     model_id=mid,

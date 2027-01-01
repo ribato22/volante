@@ -32,6 +32,9 @@ All notable changes to this project are documented here. The format is based on
   `--verify` checks counts toward it.
 - **The Claude Code plugin no longer ships the `orchestrate` skill.** It told agents to split
   work across models, which is what the measurement argues against. `/volante:run` stays.
+- **Only the SDK you need is loaded.** Volante loaded both the Claude and the OpenAI one at every
+  start. With only Ollama or OpenAI-compatible models, a start on a Windows machine went from 2.9
+  to 0.8 seconds. With only Claude it went from 3.0 to 2.5.
 
 ### Added
 - **A one-call entry point for library users:** `make_direct_runtime_factory` and
