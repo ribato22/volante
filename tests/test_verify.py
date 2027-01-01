@@ -67,8 +67,8 @@ def test_a_clean_run_reports_every_check_passing() -> None:
 
 
 def test_failures_carry_the_check_and_the_reason() -> None:
-    """A reader has to be able to tell a wrong CHECK from wrong CODE, because 45% of
-    the checks that fail are themselves wrong. A bare count cannot show that."""
+    """A reader has to be able to tell a wrong CHECK from wrong CODE: either can be the
+    reason a check failed. A bare count cannot show that."""
     report = read_report(
         'VOLANTE_CHECKS {"failed": [["assert f() == 2", "AssertionError: "]], "total": 4}',
         "",
@@ -181,7 +181,7 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(80
 
 
 async def test_verification_is_off_unless_asked_for() -> None:
-    """It costs a model call and a sandbox run, and flags 45% of correct answers."""
+    """It costs a model call and a sandbox run, and its checks can be wrong."""
     result, provider = await _run("write f", "```python\ndef f():\n    return 1\n```", verify=False)
 
     assert result.status == "success"

@@ -8,10 +8,10 @@ per-run ledger of what the detector saw, and it decides which ledger runs are
 evidence at all.
 
 WHICH RUNS ARE EVIDENCE, and why it is only the passing ones. The detector is
-deliberately not a verdict: across its own measurements, 45% of the answers it
-flags are correct — the derived CHECK is wrong that often — so a flagged run cannot
-be graded zero without grading innocent code half the time. A clean run is the rare
-verdict-like output (it never approved a wrong answer in 22 measured runs), so it
+deliberately not a verdict: when it flags an answer, the derived CHECK can be the
+part that is wrong. The first prompt flagged correct code in 10 of 22 runs; the
+current one in 0 of 8, too few to grade a model zero on. A clean run is the stronger
+signal (8 of 8 coarse defects were caught, and 5 of 6 edit-shaped ones), so it
 enters the ledger graded 1.0, and the evaluator's goal-naming rule keeps its breadth
 honest: confidence counts DISTINCT GOALS, and a real-world goal that verified clean
 is exactly the goal-shaped observation calibration wants.
@@ -312,7 +312,7 @@ def measurements_from_observations(
         if not observation.get("all_passed"):
             # The ledger stores counts, so the reason is derived from the same fields
             # CheckReport would: error -> no verdict at all; failures -> the detector
-            # flagged the answer (45% of the time it is flagging its own wrong check);
+            # flagged the answer, and may be flagging its own wrong check;
             # zero checks -> nothing to run; else too few grounded checks to mean it.
             if observation.get("error") is not None:
                 reason = "checks_error"

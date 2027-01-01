@@ -150,8 +150,8 @@ class Runtime:
         self.runs_dir = Path(runs_dir) if runs_dir is not None else Path(".runs")
         self.agentic_timeout = agentic_timeout
         self.tools_factory = tools_factory
-        # Off by default. It costs one extra model call and a sandbox run, and
-        # 45% of the answers it flags are correct — a cost and a noise level the
+        # Off by default. It costs one extra model call and a sandbox run, and a
+        # check can be wrong about a correct answer — a cost and a noise level the
         # caller should opt into knowingly rather than inherit.
         self.verify_answer = verify_answer
         self.planning_timeout = planning_timeout
@@ -1079,11 +1079,10 @@ class Runtime:
     async def _verify_final(self, goal: str, final: Any, run_id: str) -> Any:
         """Derive checks from the GOAL, run them against the answer, report what happened.
 
-        Never raises and never changes the answer. It is a detector: across 11 code
-        goals it approved no wrong answer in 22 runs, and a repair pass driven by these
-        same failures produced 0 improvements in 16 attempts with 3 regressions. So this
-        reports, and the caller decides — including the caller deciding the check was
-        the thing that was wrong, which is true 45% of the time it fires.
+        Never raises and never changes the answer. It is a detector (volante.verify says
+        what it catches), and a repair pass driven by these same failures produced 0
+        improvements in 16 attempts with 3 regressions. So this reports, and the caller
+        decides — including the caller deciding the check was the thing that was wrong.
         """
         from volante.types import CanonicalRequest, text
         from volante.verify import (

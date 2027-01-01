@@ -544,8 +544,8 @@ function renderResult(ev) {
     r.appendChild(Object.assign(document.createElement("div"),
       { className: "note", textContent: ev.capability_notice }));
   }
-  // Derived-check report (verify enabled): a report, not a verdict — ~45% of the
-  // answers it flags are correct, so show the failing checks, not a badge.
+  // Derived-check report (verify enabled): a report, not a verdict — a failing check
+  // can itself be wrong, so show the failing checks, not a badge.
   if (ev.checks) {
     r.appendChild(Object.assign(document.createElement("div"),
       { className: "note", textContent: "checks: " + ev.checks.summary }));

@@ -299,8 +299,9 @@ model does not have. That is a real result about this engine and it is published
 because it is true, not because it helps.
 
 What survives: the reliability work is unaffected and stands on its own — unparsable
-output went from 2 runs in 8 to 0 in 8, and `--verify` never approved a wrong answer in
-22 measured runs. Those are properties of the engine, not of a comparison between arms.
+output went from 2 runs in 8 to 0 in 8, and `--verify` flagged 0 of 8 correct answers,
+8 of 8 coarse defects and 5 of 6 edit-shaped ones. Those are properties of the engine, not
+of a comparison between arms.
 
 Everything above is one model on one class of small coding tasks, and orchestration costs **7.7x**
 baseline. `--prefer cheap` now buys that back where it is not earning anything: it asks the planner
@@ -720,14 +721,14 @@ uv run volante --calibrate measurements.json
 ```
 
 `--calibrate-feedback OTHER_LEDGER` merges additional ledgers; `--no-calibrate-feedback` skips
-them all. Only runs whose derived checks **all passed** become graded entries (score 1.0) — the
-detector's rare verdict-like output: measured, it never approved a wrong answer in 22 runs, while
-45% of the answers it flags are correct code it flagged with its own wrong check. A flagged run is
-therefore no evidence about quality, and calibration says exactly how many runs it set aside and
-why. Observations older than 90 days stop being evidence (`VOLANTE_FEEDBACK_MAX_AGE_DAYS`, 0 for
-no cutoff): the ledger describes a model as it runs today, and a slot can be re-tuned or replaced.
-Attribution is single-model only: a run's observation is credited to the one executed model of the
-direct path, and a run whose producing model cannot be identified is not recorded at all.
+them all. Only runs whose derived checks **all passed** become graded entries (score 1.0). A flagged
+run does not, because the check itself can be wrong: the first version of the prompt flagged correct
+code in 10 of 22 runs. The current version did so in 0 of 8, which is too few to grade a model on.
+Calibration says exactly how many runs it set aside and why. Observations older than 90 days stop
+being evidence (`VOLANTE_FEEDBACK_MAX_AGE_DAYS`, 0 for no cutoff): the ledger describes a model as
+it runs today, and a slot can be re-tuned or replaced. Attribution is single-model only: a run's
+observation is credited to the one executed model of the direct path, and a run whose producing
+model cannot be identified is not recorded at all.
 
 **A model in a known outage is not probed again while the outage lasts.** The failure handling
 backs off and reroutes, but a fresh task has no memory of the last one, so a broken model got

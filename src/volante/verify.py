@@ -8,14 +8,16 @@ goal, it replies ``OK`` to work scoring 0.417.
 
 Execution does not ask. Derive ``assert`` statements from the GOAL, run them against
 the answer in the sandbox Volante already ships, and report what happened. Across 11
-code goals, 2 runs each, that produced **0 false negatives in 22** — it never approved
-a wrong answer, and the mean score whenever every check passed was exactly 1.000.
+code goals, 2 runs each, the first version of the prompt produced **0 false negatives in
+22** — it never approved a wrong answer, and the mean score whenever every check passed
+was exactly 1.000.
 
 WHAT IT DOES NOT DO, and the measurements are the reason:
 
 * It does not gate. 10 of those 22 runs were false POSITIVES — correct answers whose
   derived checks failed — and the failing fraction does not separate the cases
-  (a wrong answer failed 25% of its checks; a perfect one failed 17%).
+  (a wrong answer failed 25% of its checks; a perfect one failed 17%). The prompt below
+  brought that to 0 of 8, which is too small a sample to gate on.
 * It does not repair. Handing the failures back for one repair pass produced 0
   improvements in 16 attempts and 3 regressions, one of them 1.000 -> 0.000: a working
   module rewritten into a broken one on the strength of a single wrong assertion.

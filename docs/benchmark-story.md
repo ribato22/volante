@@ -54,9 +54,10 @@ then measured out of existence, and an orchestration verdict that flipped betwee
 0.3.0 and 0.4.1 after the losing arms' defects were fixed. What survives repeated
 measurement is narrower and stated precisely:
 
-- **The detector** (`--verify`): zero false negatives in 22 runs; it reliably flags
-  nothing wrong as right. It is a reliably *detector* and a useless *actuator* (a
-  repair pass fed its own failing checks moved a score 0.000).
+- **The detector** (`--verify`): it flagged 0 of 8 correct answers, 8 of 8 coarse
+  defects and 5 of 6 defects shaped like a real edit. So a clean report is evidence,
+  not a guarantee. It is a *detector* and a useless *actuator* (a repair pass fed its
+  own failing checks moved a score 0.000).
 - **The reliability work**: unparsable output dropped from 2/8 to 0/8, not as an arm
   comparison but as a property of the engine.
 - **Circuit breaking**: a model in an outage stops being probed — 30 → 15 calls on a

@@ -240,7 +240,7 @@ def _summary_lines(result: RunResult, registry: Registry) -> list[str]:
     if checks is not None:
         lines.append(f"checks: {checks.summary()}")
         for src, why in checks.failed[:5]:
-            # The check itself, not just a count: 45% of the ones that fail are wrong,
+            # The check itself, not just a count: it can be the part that is wrong,
             # and only the text lets a reader tell which kind this is.
             lines.append(f"  ✗ {src}   {why}")
         if len(checks.failed) > 5:

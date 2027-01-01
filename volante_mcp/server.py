@@ -209,8 +209,8 @@ def format_result(result: dict[str, Any]) -> str:
             footer += "\nroutes: " + "; ".join(routes)
     # Verification is opt-in and costs a real call, so the calling agent is owed its
     # result: without this block a paid-for report would be thrown away silently. The
-    # failing checks are named, not just counted — 45% of the failures are the CHECK
-    # being wrong, and only the text lets the agent tell which kind this is.
+    # failing checks are named, not just counted — the CHECK can be the part that is
+    # wrong, and only the text lets the agent tell which kind this is.
     checks = result.get("checks")
     if isinstance(checks, dict):
         footer += f"\nchecks: {checks.get('summary') or 'see details'}"
@@ -267,7 +267,7 @@ def build_server(runtime_factory: Callable[[], Any] | None = None) -> Any:
 
         `verify` (default false) spends one extra model call + a sandbox run to
         derive and execute `assert` checks from the GOAL against the answer. It is a
-        REPORT, not a gate: ~45% of answers it flags are correct, so read the
+        REPORT, not a gate: a failing check can itself be wrong, so read the
         failing checks in the footer, don't treat them as a verdict.
         """
         result = await run_goal(
