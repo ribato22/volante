@@ -34,10 +34,10 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    # Honest, not aspirational: the subprocess sandbox and CLI-agent providers use
-    # os.setsid/killpg (POSIX-only). The pure-Python library core (Runtime, Router,
-    # Registry, etc., minus volante.tools.sandbox / cli_agent) is importable cross-platform.
+    # Honest, not aspirational: the tests run on both in CI. The opt-in subprocess sandbox
+    # and the eval scorer (not packaged) need POSIX process groups, and refuse Windows.
     "Operating System :: POSIX",
+    "Operating System :: Microsoft :: Windows",
     "Environment :: Console",
     "Framework :: AsyncIO",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
