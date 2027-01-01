@@ -9,6 +9,11 @@ numbers this project had to walk back after re-measurement.
 Reading order: this file for the narrative, `eval/artifacts/README.md` for the raw
 runs and methods.
 
+The scores here are from before 2027. On single-file goals they give 15% each for tests and a
+README that are merely there, and a tie counts as a win for the cheaper arm. New scores count
+only the hidden tests. The next comparison uses current GLM models;
+[its protocol](../eval/PROTOCOL-2027-01.md) was written before any data was collected.
+
 ## Scene 1 — a router's whole job fits in one question
 
 > Which model answers this goal?

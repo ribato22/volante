@@ -5,6 +5,16 @@ be checked against the run that produced it. Nothing here is read at runtime —
 files the engine and the docs actually reference (`measurements.json`,
 `quality-profiles.json`) stay at the repository root.
 
+The next comparison uses current GLM models. [Its protocol](../PROTOCOL-2027-01.md) was written
+before any data was collected.
+
+Scores in the files below cannot be compared with that one. They give 0.15 each for tests and a
+README on single-file goals, and now only the hidden tests count. `httpkit_method` was also
+corrected, because its hidden tests checked rules that its text did not state.
+
+A `winner` or `verdict` of "baseline" in these files is often an equal score: a tie went to the
+cheaper arm. `python -m eval.run --report FILE` prints such a goal as a tie.
+
 ## Three-arm comparisons
 
 Each file is one `compare_arms` run: **baseline** (one model, one turn) against

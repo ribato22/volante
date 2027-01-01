@@ -218,35 +218,38 @@ the join gathers all.
 cost: $0.001834
 ```
 
-`demo.py eval` prints the 3-arm table (`format_report`). Here is what it actually printed on the
-last full run:
+`demo.py eval` prints the 3-arm table (`format_report`). Here is the last full run of these goals:
 
 ```text
-GOAL            WINNER          BASE   ORCH   AGEN
---------------------------------------------------
-slugify         baseline        1.00   1.00   0.67
-roman           baseline        1.00   1.00   0.70
-calc            orchestration   0.96   1.00   0.27
-csv_stats       baseline        1.00   1.00   0.57
-json_flatten    baseline        1.00   1.00   0.70
-textkit         baseline        1.00   1.00   0.47
-ledger          baseline        1.00   1.00   0.80
-toolbelt        baseline        1.00   1.00   0.70
-debug_gauntlet  baseline        0.98   0.98   0.63
---------------------------------------------------
-wins: baseline=8  orchestration=1  agentic=0  ties=0
+GOAL               WINNER            BASE   ORCH   AGEN
+-------------------------------------------------------
+slugify            tie               1.00   1.00   0.67
+roman              tie               1.00   1.00   0.70
+calc               orchestration     0.96   1.00   0.27
+csv_stats          tie               1.00   1.00   0.57
+json_flatten       tie               1.00   1.00   0.70
+textkit            tie               1.00   1.00   0.47
+ledger             tie               1.00   1.00   0.80
+toolbelt           tie               1.00   1.00   0.70
+debug_gauntlet     tie               0.98   0.98   0.63
+-------------------------------------------------------
+MEAN                                0.993  0.997  0.611
+wins: baseline=0  orchestration=1  agentic=0  ties=8
 totals: baseline $0.018108  orchestration $0.139354  agentic $0.099910
-VERDICT: BASELINE
 ```
 
 `openai/gpt-4o-mini`, 9 goals x 3 arms x k=3 = 81 real runs against a Docker sandbox, read from
 `results-0.4.2-corrected.json` — the self-describing artifact each run writes (models, k, per-goal
 scores, costs).
 
-**"VERDICT: BASELINE" is a cost tie-break, not a quality result.** Orchestration matches baseline on
-eight goals and beats it on one; baseline takes those eight because it reached the same score for
-**7.7x less money**. On quality the suite is a tie at the ceiling: 0.993 baseline vs 0.997
-orchestration.
+**On quality this is a tie at the ceiling.** Orchestration matches baseline on eight goals and beats
+it on one, for **7.7x the money**.
+
+The scores in this section are from before 2027. They give 15% each for tests and a README that are
+merely there. New ones count only the hidden tests, so the two cannot be compared. The next
+comparison uses current GLM models, and
+[its protocol](https://github.com/ribato22/volante/blob/main/eval/PROTOCOL-2027-01.md) was written
+before any data was collected.
 
 Earlier releases published orchestration at 0.919 here, losing four goals outright. That was
 substantially a **grading bug of ours**, fixed in `cd94390`: the scorer closed a fenced code block
@@ -911,7 +914,7 @@ plans on Gemini while a Groq model runs parallel workers. See [`.env.example`](h
 
 ## Evaluation
 
-`demo.py eval` runs a **3-arm** comparison over 5 composite coding goals: **baseline** (one strong
+`demo.py eval` runs a **3-arm** comparison over 9 composite coding goals: **baseline** (one strong
 model, one shot), **orchestration** (the full engine), and **agentic-single** (one model + a
 `run_python` loop, no decomposition). Each goal is scored by a hidden reference test.
 
@@ -920,7 +923,7 @@ separation**: a trusted runner drives the untrusted solution in a *separate* pro
 the expected outputs (nonce-authenticated RPC), so a solution must actually compute correct answers —
 it cannot fake a passing score.
 
-Read the verdict together with the warnings the harness emits:
+Read the table together with the warnings the harness emits:
 
 - `WARNING: some costs are estimated …` — a provider returned no usage; cost comparison is soft.
 - `WARNING: agentic arm failed N run(s) …` — a `0.0` may be infra/provider failure, not capability.
