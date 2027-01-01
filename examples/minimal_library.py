@@ -31,10 +31,8 @@ async def main() -> int:
         print(str(exc), file=sys.stderr)
         return 2
 
-    make_runtime = await volante.make_verified_runtime_factory(registry, providers, model_id)
-    runtime = make_runtime()
-
-    result = await runtime.aexecute(goal)
+    make_runtime = volante.make_direct_runtime_factory(registry, providers, model_id)
+    result = await make_runtime().aanswer(goal)
 
     print(f"status: {result.status}")
     if result.final:

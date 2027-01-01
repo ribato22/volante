@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from volante.bootstrap import NoProvidersConfiguredError
@@ -81,10 +81,11 @@ def _webui_settings(
     return host, port, app_options, tls
 
 
-def build_runtime_factory() -> tuple[Callable[[], Any], str]:
-    """Return `(runtime_factory, mode)`. Uses real providers from the environment if
-    any are configured (see .env.example); otherwise falls back to a FakeProvider demo
-    so the UI runs and streams end-to-end without any API key.
+def build_runtime_factory() -> tuple[Callable[[], Any], Callable[[], Awaitable[Any]] | None, str]:
+    """Return `(runtime_factory, orchestrate_factory, mode)`. Uses real providers from the
+    environment if any are configured (see .env.example); otherwise falls back to a
+    FakeProvider demo so the UI runs and streams end-to-end without any API key. The demo's
+    one factory serves both kinds of run, so its `orchestrate_factory` is None.
 
     Like the `volante` CLI, this opts into subscription CLI-agent providers
     (`include_subscription=True`) so `CLAUDE_CODE_ENABLED=1` / `CODEX_ENABLED=1` are
@@ -93,16 +94,37 @@ def build_runtime_factory() -> tuple[Callable[[], Any], str]:
     try:
         from volante.bootstrap import (
             build_providers_from_env,
+            make_direct_runtime_factory,
             make_verified_runtime_factory,
         )
 
         registry, providers, model_id = build_providers_from_env(include_subscription=True)
-        factory = asyncio.run(make_verified_runtime_factory(registry, providers, model_id))
-        return factory, f"live [{model_id}]"
     except NoProvidersConfiguredError:
         from webui._demo import demo_runtime_factory
 
-        return demo_runtime_factory(), "demo [FakeProvider — set a provider env for live models]"
+        return (
+            demo_runtime_factory(),
+            None,
+            "demo [FakeProvider — set a provider env for live models]",
+        )
+
+    verified: Callable[[], Any] | None = None
+    lock = asyncio.Lock()
+
+    async def orchestrated() -> Any:
+        # Verified on the first orchestrated run rather than at start-up: on a
+        # subscription-only setup that is a real planning call, and most runs never plan.
+        nonlocal verified
+        async with lock:
+            if verified is None:
+                verified = await make_verified_runtime_factory(registry, providers, model_id)
+        return verified()
+
+    return (
+        make_direct_runtime_factory(registry, providers, model_id),
+        orchestrated,
+        f"live [{model_id}]",
+    )
 
 
 def main() -> None:
@@ -110,7 +132,7 @@ def main() -> None:
 
     from webui.app import create_app
 
-    factory, mode = build_runtime_factory()
+    factory, orchestrate_factory, mode = build_runtime_factory()
     host, port, app_options, tls = _webui_settings(os.environ)
     # Print the scheme actually being served. The old line said http:// even when the
     # deployment was meant to be reached over TLS, which is the wrong thing to paste
@@ -118,7 +140,7 @@ def main() -> None:
     scheme = "https" if tls else "http"
     print(f"Volante Web UI — {mode}\n  open {scheme}://{host}:{port}")
     uvicorn.run(
-        create_app(factory, **app_options),
+        create_app(factory, orchestrate_factory=orchestrate_factory, **app_options),
         host=host,
         port=port,
         log_level="warning",

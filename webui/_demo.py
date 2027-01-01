@@ -44,6 +44,17 @@ _PLAN = json.dumps(
     ]
 )
 
+_ANSWER = (
+    "Python concurrency lets a program make progress on multiple tasks "
+    "during the same period.\n\n"
+    "- Use `asyncio` for large numbers of I/O operations with async APIs.\n"
+    "- Use threads when blocking I/O libraries cannot be made async.\n"
+    "- Use processes for CPU-bound work that needs parallel execution.\n\n"
+    "Whichever model you choose, bound concurrency, define timeouts, "
+    "propagate cancellation, and minimize shared mutable state. Start "
+    "with the simplest option that matches the workload, then measure."
+)
+
 
 def _plan_response() -> CanonicalResponse:
     return CanonicalResponse(
@@ -66,12 +77,12 @@ def _text_response(value: str) -> CanonicalResponse:
 
 
 def demo_runtime_factory() -> Callable[[], Runtime]:
-    """A `() -> Runtime` factory backed by `FakeProvider` (NO network): the planner
-    returns a fixed 3-task DAG (two parallel, one dependent), followed by canned
-    artifacts and a coherent final answer. Lets the Web UI demonstrate value
-    end-to-end with no provider configured. A fresh Runtime + FakeProvider is
-    built per call (Supervisor is non-re-entrant; queued responses are consumed
-    by that run)."""
+    """A `() -> Runtime` factory backed by `FakeProvider` (NO network): one call returns a
+    coherent canned answer; orchestrated, the planner returns a fixed 3-task DAG (two
+    parallel, one dependent), followed by canned artifacts and the same answer. Lets the
+    Web UI demonstrate value end-to-end with no provider configured. A fresh Runtime +
+    FakeProvider is built per call (Supervisor is non-re-entrant; queued responses are
+    consumed by that run)."""
     registry = Registry(
         [
             ModelInfo(
@@ -116,16 +127,7 @@ def demo_runtime_factory() -> Callable[[], Runtime]:
                     "processes for CPU-bound work. Prefer structured concurrency, "
                     "bounded fan-out, timeouts, and minimal shared mutable state."
                 ),
-                _text_response(
-                    "Python concurrency lets a program make progress on multiple tasks "
-                    "during the same period.\n\n"
-                    "- Use `asyncio` for large numbers of I/O operations with async APIs.\n"
-                    "- Use threads when blocking I/O libraries cannot be made async.\n"
-                    "- Use processes for CPU-bound work that needs parallel execution.\n\n"
-                    "Whichever model you choose, bound concurrency, define timeouts, "
-                    "propagate cancellation, and minimize shared mutable state. Start "
-                    "with the simplest option that matches the workload, then measure."
-                ),
+                _text_response(_ANSWER),
             ]
         )
         return Runtime(
@@ -136,6 +138,9 @@ def demo_runtime_factory() -> Callable[[], Runtime]:
             synthesizer=Synthesizer(fake, _MID, cm),
             registry=registry,
             cost_meter=cm,
+            # What `aanswer` calls. Its own provider, because the one above replies with
+            # the plan first.
+            phase_providers={_MID: FakeProvider(responses=[_text_response(_ANSWER)])},
         )
 
     return make

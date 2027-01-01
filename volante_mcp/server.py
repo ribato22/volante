@@ -1,7 +1,8 @@
 """A Model Context Protocol (MCP) server that exposes Volante as a single tool,
 `volante_run`, so an AI assistant running *inside your IDE* (Claude Code, Cursor,
 VS Code Copilot agent mode, Windsurf, …) can delegate a goal to Volante and get the
-orchestrated final answer back.
+final answer back: from one routed model call by default, or from a planned task DAG with
+tools when the caller asks for it.
 
 The heavy lifting stays in the engine: `run_goal` just drives a fresh Runtime and
 maps its `RunResult` to a plain dict; `format_result` renders that for the calling
@@ -25,9 +26,9 @@ from typing import Any, Literal
 Objective = Literal["quality", "cheap", "local", "cash_protect_quota"]
 _OBJECTIVES: frozenset[str] = frozenset(("quality", "cheap", "local", "cash_protect_quota"))
 
-# One verified factory per objective, for the life of the server process.
+# One factory per (objective, orchestrate), for the life of the server process.
 #
-# `make_verified_runtime_factory` runs a LIVE plan-gate probe, which on a
+# To orchestrate, `make_verified_runtime_factory` runs a LIVE plan-gate probe, which on a
 # subscription-only setup is a real `claude -p` spawn: measured at 5.03 s and one
 # interactive-quota unit. Building it per tool call charged that to EVERY volante_run
 # — +33% wall time and +33% quota on top of the actual work — to re-verify what the
@@ -35,7 +36,7 @@ _OBJECTIVES: frozenset[str] = frozenset(("quality", "cheap", "local", "cash_prot
 # reuse: bootstrap._runtime_factory's `preflight_pending` charges the gate to the
 # first Runtime only, and the Web UI has always reused one factory across runs. The
 # MCP server was the only long-lived surface throwing it away.
-_factory_cache: dict[str, Callable[[], Any]] = {}
+_factory_cache: dict[tuple[str, bool], Callable[[], Any]] = {}
 _factory_lock = asyncio.Lock()
 
 
@@ -45,32 +46,39 @@ def _reset_factory_cache() -> None:
     _factory_cache.clear()
 
 
-async def _default_runtime_factory(prefer: str | None) -> Callable[[], Any]:
+async def _default_runtime_factory(
+    prefer: str | None, orchestrate: bool = False
+) -> Callable[[], Any]:
     """Build (or reuse) a runtime factory from the environment, opting into
     subscription CLI-agent providers exactly like the `volante` CLI and the Web UI.
     Raises if no provider is configured, so the MCP client surfaces a clear setup
     error rather than silently running a demo."""
     from volante.bootstrap import (
         build_providers_from_env,
+        make_direct_runtime_factory,
         make_verified_runtime_factory,
     )
 
     objective = prefer or "quality"
-    cached = _factory_cache.get(objective)
+    key = (objective, orchestrate)
+    cached = _factory_cache.get(key)
     if cached is not None:
         return cached
     # Under the lock, and re-checked inside it: two concurrent volante_run calls on a
     # cold cache would otherwise each run the live gate, which is the exact cost this
     # cache exists to avoid.
     async with _factory_lock:
-        cached = _factory_cache.get(objective)
+        cached = _factory_cache.get(key)
         if cached is not None:
             return cached
         registry, providers, model_id = build_providers_from_env(include_subscription=True)
-        factory = await make_verified_runtime_factory(
-            registry, providers, model_id, prefer=objective
-        )
-        _factory_cache[objective] = factory
+        if orchestrate:
+            factory = await make_verified_runtime_factory(
+                registry, providers, model_id, prefer=objective
+            )
+        else:
+            factory = make_direct_runtime_factory(registry, providers, model_id, prefer=objective)
+        _factory_cache[key] = factory
         return factory
 
 
@@ -98,10 +106,12 @@ async def run_goal(
     *,
     prefer: str | None = None,
     verify: bool = False,
+    orchestrate: bool = False,
     runtime_factory: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
-    """Orchestrate ``goal`` end-to-end and return a JSON-serializable result.
+    """Answer ``goal`` and return a JSON-serializable result.
 
+    One routed model call unless ``orchestrate`` asks for the planned task DAG.
     ``runtime_factory`` is injectable for testing; when omitted, providers are read
     from the environment. ``verify`` runs the engine's opt-in answer detector (one
     extra model call + a sandbox run, billed like any other) and returns its report
@@ -121,11 +131,11 @@ async def run_goal(
         )
     factory = runtime_factory
     if factory is None:
-        factory = await _default_runtime_factory(prefer)
+        factory = await _default_runtime_factory(prefer, orchestrate)
     runtime = factory()
     if verify:
         runtime.verify_answer = True
-    res = await runtime.aexecute(goal)
+    res = await (runtime.aexecute(goal) if orchestrate else runtime.aanswer(goal))
     result = {
         "status": res.status,
         "final": res.final,
@@ -189,7 +199,8 @@ def format_result(result: dict[str, Any]) -> str:
             selected = raw.get("selected_model_id")
             executed = raw.get("executed_model_id") or selected
             objective = raw.get("objective", "quality")
-            route = f"{task_id}: {selected}"
+            # One call has no task to name; `__direct__` is only the key it is stored under.
+            route = str(selected) if task_id == "__direct__" else f"{task_id}: {selected}"
             if executed != selected:
                 route += f" → {executed}"
             routes.append(f"{route} ({objective})")
@@ -227,12 +238,22 @@ def build_server(runtime_factory: Callable[[], Any] | None = None) -> Any:
     server = FastMCP("volante")
 
     @server.tool()
-    async def volante_run(goal: str, prefer: Objective | None = None, verify: bool = False) -> str:
-        """Orchestrate GOAL across the configured models. Volante plans a task DAG,
-        filters hard capability mismatches, and routes each sub-task to the best
-        predicted fit using configured metadata and optional evaluation evidence. It
-        runs tasks one-shot or in an agentic tool loop, then synthesizes one final
-        answer. Returns that answer plus status, cost, and route evidence.
+    async def volante_run(
+        goal: str,
+        prefer: Objective | None = None,
+        verify: bool = False,
+        orchestrate: bool = False,
+    ) -> str:
+        """Send GOAL to one of the configured models and return its answer plus status,
+        cost and route evidence. Volante filters hard capability mismatches, then picks the
+        best predicted fit using configured metadata and optional evaluation evidence.
+        One model call by default. The model sees only GOAL: include everything it needs.
+
+        `orchestrate` (default false) plans a task DAG, routes each sub-task, runs them
+        one-shot or in an agentic tool loop, and synthesizes one answer. Set it to true
+        when the goal needs Volante to run code, read a file or fetch a URL, which one call
+        cannot do. Otherwise leave it off: across 72 paired runs it cost 8.8x as much and
+        was not measurably better.
 
         `prefer` sets the routing objective and defaults to "quality":
           - "quality"             best predicted fit, price only breaks ties
@@ -245,7 +266,13 @@ def build_server(runtime_factory: Callable[[], Any] | None = None) -> Any:
         REPORT, not a gate: ~45% of answers it flags are correct, so read the
         failing checks in the footer, don't treat them as a verdict.
         """
-        result = await run_goal(goal, prefer=prefer, verify=verify, runtime_factory=runtime_factory)
+        result = await run_goal(
+            goal,
+            prefer=prefer,
+            verify=verify,
+            orchestrate=orchestrate,
+            runtime_factory=runtime_factory,
+        )
         return format_result(result)
 
     return server

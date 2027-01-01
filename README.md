@@ -36,10 +36,11 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
 
 ## Highlights
 
-- **Supervisor + explainable routing.** An LLM plans a validated, acyclic task DAG; the router
-  evaluates every configured model, rejects hard capability mismatches, scores the eligible set,
-  and records the complete decision trace. Optional evaluation-derived quality profiles replace
-  coarse metadata with evidence. `quality`, `local`, `cheap`, and `cash_protect_quota` are distinct
+- **Explainable routing.** The router evaluates every configured model, rejects hard capability
+  mismatches, scores the eligible set, and records the complete decision trace. By default it
+  routes the goal once; with `--orchestrate` an LLM first plans a validated, acyclic task DAG and
+  each task is routed on its own. Optional evaluation-derived quality profiles replace coarse
+  metadata with evidence. `quality`, `local`, `cheap`, and `cash_protect_quota` are distinct
   routing objectives.
 - **User-owned, cross-provider control plane.** `AnthropicProvider` and a generic
   `OpenAICompatProvider` speak to Anthropic, Google AI Studio (Gemini), Groq, OpenRouter, DeepSeek,
@@ -56,8 +57,9 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
   budget-capped projection of only the dependency artifacts it needs.
 - **Streaming everywhere.** Live token streaming through the supervisor, workers, and synthesizer,
   with per-task labels for parallel workers and cooperative early-stop.
-- **Optional Web UI.** A small FastAPI + SSE app streams a run live in the browser (plan → per-task
-  worker output → synthesis → result); runs with real providers or a no-key demo.
+- **Optional Web UI.** A small FastAPI + SSE app streams the answer live in the browser, or the
+  plan, each worker and the synthesis when you tick Orchestrate; runs with real providers or a
+  no-key demo.
 - **Answers you can check.** `volante --verify` derives `assert` statements from your goal, runs
   them against the result in the sandbox, and prints which passed and which failed — with the check
   text, not a badge, because a failing check is often the CHECK being wrong and only the line shows
@@ -76,6 +78,9 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
   `ruff`-clean, `mypy`-clean.
 
 ## Architecture
+
+This is the `--orchestrate` path. By default there is no plan to run: the Router picks one model
+for the goal, and that model's answer is the result.
 
 ```mermaid
 flowchart TD
@@ -144,7 +149,8 @@ flowchart TD
 | AgenticWorker | `src/volante/agent.py` | Model↔tool loop with per-turn records |
 | Blackboard | `src/volante/blackboard.py` | Append-only shared state with provenance |
 | Synthesizer | `src/volante/synthesizer.py` | Artifacts → final answer |
-| Runtime | `src/volante/runtime.py` | Orchestrate: plan → waves → synthesize (streaming, fail-fast) |
+| Direct path | `src/volante/direct.py` | The default: one routed call, with failover |
+| Runtime | `src/volante/runtime.py` | Runs one goal: in one call, or plan → waves → synthesize (streaming, fail-fast) |
 | Providers | `src/volante/providers/` | Anthropic + OpenAI-compatible adapters (complete/stream/tools) |
 | Tools | `src/volante/tools/` | Sandbox / DockerSandbox, run_python, fetch_url, read_file |
 | Eval | `eval/` | 7 goals (5 katas + 2 multi-part), 3-arm comparison, forgery-resistant scorer |
@@ -337,18 +343,21 @@ and an importable **library**. All three need at least one configured provider �
 uv run volante "write a haiku about concurrency, then explain the metaphor"
 ```
 
-`volante` streams the plan, each parallel worker's output (labelled per task), and the synthesis live,
-then prints a summary. Flags (`volante --help`):
+`volante` sends the goal to one of your models, streams the answer, then prints a summary. With
+`--orchestrate` it streams the plan, each parallel worker's output (labelled per task), and the
+synthesis instead. Flags (`volante --help`):
 
 | Flag | Description |
 |---|---|
 | `--prefer {quality,cash_protect_quota,local,cheap}` | routing objective. `quality` (default) ranks predicted task fit; `cash_protect_quota` reserves subscription quota; `local` prioritizes eligible local models; `cheap` prioritizes configured economic cost |
 | `--provider NAME` / `-P NAME` | restrict the planner/synth baseline to this provider |
 | `--model ID` | override the planner/synth `model_id` |
+| `--orchestrate` | plan a task DAG and synthesize the results instead of answering in one call: 8.8x the cost and not measurably better across 72 paired runs. Use it for work that needs a tool loop (run code, read a file, fetch a URL) |
+| `--verify` | derive checks from the goal, run them against the answer in the sandbox, and print which passed and failed; costs one extra model call |
 | `--list-models` | print the complete configured/detected routing inventory and exit; combine with `--json` for machine-readable output |
 | `--usage` | print the recent usage ledger (`~/.volante/usage.jsonl`) — including runs delegated from an IDE via MCP — and exit; combine with `--json` |
 | `--json` | print the run summary as one parseable JSON line; disables streaming |
-| `--no-stream` | disable live streaming of plan/worker/synth text |
+| `--no-stream` | print the answer once it is complete instead of streaming it |
 | `--version` | print the installed version and exit |
 
 Exit codes: `0` success, `1` run failure, `2` config error (e.g. no provider configured), `130`
@@ -366,10 +375,10 @@ uv sync --extra ui
 uv run python -m webui          # then open http://127.0.0.1:8000
 ```
 
-A small FastAPI + Server-Sent-Events app streams a run live in the browser — the plan, each parallel
-worker's output (labelled per task), the synthesis, and the final result with cost and model routes.
-It runs with your configured providers, or a built-in `FakeProvider` demo if none are set (no API
-key needed). This is a **source-checkout feature** — `webui/` is not shipped in the built wheel/PyPI
+A small FastAPI + Server-Sent-Events app streams the answer live in the browser, then shows its cost
+and model route. Tick **Orchestrate** to watch the plan, each parallel worker's output (labelled per
+task) and the synthesis instead. It runs with your configured providers, or a built-in
+`FakeProvider` demo if none are set (no API key needed). This is a **source-checkout feature** — `webui/` is not shipped in the built wheel/PyPI
 package.
 
 `VOLANTE_UI_HOST` / `VOLANTE_UI_PORT` override the bind address. Volante refuses a non-loopback host
@@ -408,17 +417,21 @@ import volante
 
 async def main() -> None:
     registry, providers, model_id = volante.build_providers_from_env()
-    factory = await volante.make_verified_runtime_factory(registry, providers, model_id)
-    runtime = factory()
-    result = await runtime.aexecute("your goal")
+    factory = volante.make_direct_runtime_factory(registry, providers, model_id)
+    result = await factory().aanswer("your goal")
+    print(result.final)
     print(result.status, result.billed_usd, result.credit_usd, result.cost_estimated)
 
 
 asyncio.run(main())
 ```
 
+That is one model call. To plan a task DAG instead, build the factory with
+`await volante.make_verified_runtime_factory(registry, providers, model_id)` and call
+`aexecute` in place of `aanswer`.
+
 A `Runtime` is **single-use**: it runs one goal, and its accounting, route trace, and planner are
-all per-run. Call `factory()` again for each goal (a second or overlapping `aexecute` on the same
+all per-run. Call `factory()` again for each goal (a second or overlapping run on the same
 instance is refused with a `RuntimeError` rather than silently mixing two runs' numbers). Read
 `result.cost_estimated` alongside the amounts — it is `True` when a provider reported no token
 counts for at least one call, so part of the figures is inferred from configured rates rather than
@@ -426,8 +439,8 @@ reported by the provider.
 
 The top-level `volante` package re-exports the common library API (`Runtime`, `Registry`,
 `Router`, `RoutingDecision`, `ModelQualityProfile`, inventory helpers,
-`build_providers_from_env`, `make_verified_runtime_factory`, `RunResult`, `ModelInfo`, `Task`,
-`LLMProvider`, `ProviderError` — see `volante.__all__`) so you don't need to reach into submodules.
+`build_providers_from_env`, `make_direct_runtime_factory`, `make_verified_runtime_factory`,
+`RunResult`, `ModelInfo`, `Task`, `LLMProvider`, `ProviderError` — see `volante.__all__`) so you don't need to reach into submodules.
 
 See [`examples/`](examples/) for runnable scripts — including
 [`examples/fake_provider.py`](examples/fake_provider.py), which needs **no API key** at all. For a
@@ -471,16 +484,17 @@ Volante is a CLI first, so it already works in **any** editor's integrated termi
 
 | Task | What it does |
 |------|--------------|
-| **Volante: Run goal** | Prompts for a goal and orchestrates it (streams plan → workers → synthesis). |
+| **Volante: Run goal** | Prompts for a goal and streams the answer. |
 | **Volante: Web UI** | Serves the live Web UI at <http://127.0.0.1:8000>. |
 | **Volante: MCP server (stdio)** | Runs the MCP server for AI-agent integration (below). |
 | **Volante: Test / Lint** | `pytest` / `ruff` over the project. |
 
 **2. MCP server — let the AI *inside* your editor call Volante.** Volante ships an
 [MCP](https://modelcontextprotocol.io) server ([`volante_mcp/`](volante_mcp/)) exposing one tool,
-`volante_run(goal, prefer?)`, that plans → routes → runs → synthesizes and returns the final answer
-plus an honest cash/plan-credit footer. Any MCP-capable assistant (Claude Code, Cursor, VS Code
-Copilot *agent mode*, Windsurf) can then delegate whole goals to Volante.
+`volante_run(goal, prefer?, verify?, orchestrate?)`, that sends the goal to one of your models and
+returns the answer plus an honest cash/plan-credit footer. `verify: true` and `orchestrate: true`
+do what the CLI flags do. Any MCP-capable assistant (Claude Code, Cursor, VS Code Copilot *agent
+mode*, Windsurf) can then delegate goals to Volante.
 
 Install it clone-free (recommended), or from a source checkout:
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from webui.server import _is_loopback_host, _webui_settings, build_runtime_factory
 
@@ -100,25 +102,35 @@ def test_loopback_needs_neither_a_token_nor_tls() -> None:
     assert tls == {}
 
 
-def test_build_runtime_factory_uses_shared_verified_bootstrap(monkeypatch) -> None:
-    sentinel = object()
+def test_live_ui_starts_without_a_planner_probe(monkeypatch) -> None:
+    """On a subscription-only setup the probe is a real call: starting the UI must not
+    spend it, and the first orchestrated runs must share one."""
     monkeypatch.setattr(
         "volante.bootstrap.build_providers_from_env",
         lambda **kwargs: ("registry", "providers", "baseline"),
     )
+    probes: list[tuple] = []
 
     async def _verified(registry, providers, model_id):
-        assert (registry, providers, model_id) == (
-            "registry",
-            "providers",
-            "baseline",
-        )
-        return sentinel
+        probes.append((registry, providers, model_id))
+        await asyncio.sleep(0)
+        return lambda: "orchestrated runtime"
 
     monkeypatch.setattr("volante.bootstrap.make_verified_runtime_factory", _verified)
-    factory, mode = build_runtime_factory()
-    assert factory is sentinel
-    assert mode == "live [baseline]"
+    monkeypatch.setattr(
+        "volante.bootstrap.make_direct_runtime_factory", lambda *args: lambda: "one-call runtime"
+    )
+
+    factory, orchestrated, mode = build_runtime_factory()
+
+    assert (factory(), mode) == ("one-call runtime", "live [baseline]")
+    assert probes == []
+
+    async def _two_runs():
+        return await asyncio.gather(orchestrated(), orchestrated())
+
+    assert asyncio.run(_two_runs()) == ["orchestrated runtime", "orchestrated runtime"]
+    assert probes == [("registry", "providers", "baseline")]
 
 
 def test_build_runtime_factory_does_not_hide_invalid_provider_config(monkeypatch) -> None:

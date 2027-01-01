@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import pytest
 
+from volante.bootstrap import make_direct_runtime_factory
 from volante.cost import CostMeter
 from volante.direct import answer_directly
 from volante.projector import Projector
 from volante.providers.base import ProviderError
 from volante.registry import Registry
 from volante.router import Router
+from volante.runtime import Runtime
+from volante.tools.sandbox import ExecResult
 from volante.types import (
     CanonicalRequest,
     CanonicalResponse,
@@ -242,63 +245,122 @@ async def test_a_broken_verify_callback_cannot_fail_a_good_run() -> None:
     assert result.checks is None
 
 
-async def test_subscription_billed_attempts_are_counted_like_the_runtime_gate() -> None:
-    """subscription_calls must not silently read 0 on the direct path: the summary
-    line a user compares between modes would then understate what was consumed."""
-    sub = _Provider("strong", "answer")
-    models = [_model("strong", 4, "plan_credit")]
-
-    result = await answer_directly(
-        "g",
-        Router(Registry(models)),
-        Projector(Registry(models)),
-        {"strong": sub},  # type: ignore[arg-type]
-        Registry(models),
-        CostMeter(),
-    )
-
-    assert result.subscription_calls == 1
+# --- the same path, the way every surface reaches it ---------------------------- #
+# CLI, MCP and the Web UI all go through Runtime.aanswer. It has to keep what aexecute
+# promised those callers: one goal per Runtime, the subscription cap, an honest call
+# count, and nothing left on disk.
 
 
-async def test_a_failed_subscription_attempt_still_counts() -> None:
-    """A physical call was made and the quota was consumed — the runtime's gate
-    charges the attempt whether or not it succeeded."""
+def _runtime(providers: dict[str, _Provider], models: list[ModelInfo]) -> Runtime:
+    return make_direct_runtime_factory(Registry(models), providers, models[0].id)()  # type: ignore[arg-type]
+
+
+async def test_a_runtime_answers_in_one_call_and_keeps_the_route() -> None:
+    weak, strong = _Provider("weak", "x"), _Provider("strong", "answer")
+
+    result = await _runtime(
+        {"weak": weak, "strong": strong}, [_model("weak", 1), _model("strong", 4)]
+    ).aanswer("write a slug function")
+
+    assert result.final == "answer"
+    assert (weak.calls, strong.calls) == (0, 1)
+    assert result.routing_decisions["__direct__"]["executed_model_id"] == "strong"
+
+
+async def test_every_physical_subscription_attempt_is_counted() -> None:
+    """The quota was consumed whether or not the attempt succeeded, so a run that fell
+    over must not report zero."""
     boom = _Provider("strong", ProviderError("down", retryable=False))
     ok = _Provider("weak", "recovered")
     models = [_model("strong", 4, "plan_credit"), _model("weak", 1)]
 
-    result = await answer_directly(
-        "g",
-        Router(Registry(models)),
-        Projector(Registry(models)),
-        {"strong": boom, "weak": ok},  # type: ignore[arg-type]
-        Registry(models),
-        CostMeter(),
-    )
+    result = await _runtime({"strong": boom, "weak": ok}, models).aanswer("g")
 
-    assert result.status == "success"
     assert result.final == "recovered"
     assert result.subscription_calls == 1
 
 
-async def test_verify_tuple_reports_detector_subscription_calls() -> None:
-    """The detector's own derive call is counted by the caller (the CLI), and the
-    direct path must fold it into the run total so the two modes stay comparable."""
-    p = _Provider("m", "answer")
-    report = CheckReport(total=4, failed=[])
+async def test_one_call_stays_inside_the_subscription_cap(monkeypatch) -> None:
+    """VOLANTE_MAX_SUBSCRIPTION_CALLS=0 means "never touch my plan" on every path."""
+    monkeypatch.setenv("VOLANTE_MAX_SUBSCRIPTION_CALLS", "0")
+    sub, card = _Provider("sub", "x"), _Provider("card", "answer")
+    models = [_model("sub", 4, "plan_included"), _model("card", 1)]
 
-    async def verify(goal: str, final: str, run_id: str):
-        return report, 2
+    result = await _runtime({"sub": sub, "card": card}, models).aanswer("g")
 
-    result = await answer_directly(
-        "g",
-        Router(Registry([_model("m")])),
-        Projector(Registry([_model("m")])),
-        {"m": p},  # type: ignore[arg-type]
-        Registry([_model("m")]),
-        CostMeter(),
-        verify=verify,
-    )
+    assert result.final == "answer"
+    assert sub.calls == 0
+    assert result.subscription_calls == 0
 
-    assert result.checks is report
-    assert result.subscription_calls == 2
+
+async def test_the_detectors_own_call_is_counted_and_capped(monkeypatch) -> None:
+    sub = _Provider("sub", "answer")
+    runtime = _runtime({"sub": sub}, [_model("sub", 4, "plan_included")])
+    runtime.verify_answer = True
+    assert (await runtime.aanswer("g")).subscription_calls == 2
+
+    monkeypatch.setenv("VOLANTE_MAX_SUBSCRIPTION_CALLS", "1")
+    sub = _Provider("sub", "answer")
+    runtime = _runtime({"sub": sub}, [_model("sub", 4, "plan_included")])
+    runtime.verify_answer = True
+    result = await runtime.aanswer("g")
+
+    assert result.final == "answer", "the cap stops the detector, not the answer"
+    assert sub.calls == 1
+    assert result.subscription_calls == 1
+    assert "subscription cap" in result.checks.error
+
+
+async def test_verification_leaves_no_workspace_behind(tmp_path) -> None:
+    """`volante --verify` left one .runs/<id>/ folder per run in the user's project."""
+    runtime = _runtime({"m": _Provider("m", "```python\nassert f() == 1\n```")}, [_model("m")])
+    runtime.verify_answer = True
+    runtime.runs_dir = tmp_path
+    workspaces = []
+
+    class _Sandbox:
+        def __init__(self, workspace) -> None:
+            workspaces.append(workspace)
+
+        async def run(self, code: str) -> ExecResult:
+            return ExecResult('VOLANTE_CHECKS {"failed": [], "total": 3}', "", 0, False)
+
+    runtime.sandbox_factory = _Sandbox  # type: ignore[assignment]
+
+    result = await runtime.aanswer("f() returns 1")
+
+    assert result.checks.all_passed
+    assert workspaces, "the detector never reached the sandbox"
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_a_runtime_runs_one_goal_whichever_path_it_took() -> None:
+    runtime = _runtime({"m": _Provider("m", "answer")}, [_model("m")])
+    await runtime.aanswer("first")
+
+    for again in (runtime.aanswer, runtime.aexecute):
+        with pytest.raises(RuntimeError, match="single-use"):
+            await again("second")
+
+
+async def test_one_call_says_when_its_zero_is_not_a_price() -> None:
+    """An MCP client and the Web UI have no other way to learn that $0.00 means "no rate
+    configured" rather than "free"."""
+    result = await _runtime({"m": _Provider("m", "answer")}, [_model("m")]).aanswer("g")
+
+    assert "UNPRICED for m" in result.capability_notice
+
+
+async def test_one_call_neither_probes_docker_nor_talks_about_it(monkeypatch, capsys) -> None:
+    """One call has no tools, so whether code could be executed says nothing about it."""
+
+    def _no_probe(*args, **kwargs):
+        raise AssertionError("looked for a sandbox for a run that has no tools")
+
+    monkeypatch.setattr("volante.tools.sandbox.resolve_sandbox_mode", _no_probe)
+
+    result = await _runtime({"m": _Provider("m", "answer")}, [_model("m")]).aanswer("g")
+
+    assert result.status == "success"
+    assert "run_python" not in (result.capability_notice or "")
+    assert capsys.readouterr().err == ""

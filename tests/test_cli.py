@@ -165,7 +165,8 @@ def _one_task_runtime(*, billing: str = "card"):
     return registry, _runtime(registry, providers, {"T1": mid}, plan)
 
 
-def test_build_uses_shared_verified_bootstrap(monkeypatch) -> None:
+def test_build_probes_the_planner_only_to_orchestrate(monkeypatch) -> None:
+    """The probe is a real call on a subscription-only setup, and only a planner needs it."""
     registry, runtime = _one_task_runtime()
     providers = {"m1": object()}
     monkeypatch.setattr(
@@ -173,34 +174,32 @@ def test_build_uses_shared_verified_bootstrap(monkeypatch) -> None:
         "build_providers_from_env",
         lambda **kwargs: (registry, providers, "m1"),
     )
-    seen: dict[str, object] = {}
+    seen: list[tuple] = []
 
     async def _verified(got_registry, got_providers, model_id, *, prefer):
-        seen.update(
-            registry=got_registry,
-            providers=got_providers,
-            model_id=model_id,
-            prefer=prefer,
-        )
+        seen.append(("probed", got_registry, got_providers, model_id, prefer))
+        return lambda: runtime
+
+    def _direct(got_registry, got_providers, model_id, *, prefer):
+        seen.append(("one call", got_registry, got_providers, model_id, prefer))
         return lambda: runtime
 
     monkeypatch.setattr(cli, "make_verified_runtime_factory", _verified)
-    got_registry, got_runtime, direct = cli._build(cli._parse_args(["do one"]))
-    assert got_registry is registry
-    assert got_runtime is runtime
-    assert seen == {
-        "registry": registry,
-        "providers": providers,
-        "model_id": "m1",
-        "prefer": "quality",
-    }
+    monkeypatch.setattr(cli, "make_direct_runtime_factory", _direct)
+
+    assert cli._build(cli._parse_args(["do one"])) == (registry, runtime)
+    assert cli._build(cli._parse_args(["do one", "--orchestrate"])) == (registry, runtime)
+    assert seen == [
+        ("one call", registry, providers, "m1", "quality"),
+        ("probed", registry, providers, "m1", "quality"),
+    ]
 
 
 def test_main_no_stream_success_returns_0(monkeypatch, capsys) -> None:
     registry, runtime = _one_task_runtime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
-    code = cli.main(["do one", "--no-stream"])
+    code = cli.main(["do one", "--orchestrate", "--no-stream"])
 
     assert code == 0
     out = capsys.readouterr().out
@@ -248,9 +247,9 @@ def test_main_failed_status_returns_1(monkeypatch, capsys) -> None:
     providers = {mid: _Raiser(mid, ProviderError("bad", retryable=False, status=400))}
     plan = [Task(id="T1", description="do one", type="code", mode="one_shot")]
     runtime = _runtime(registry, providers, {"T1": mid}, plan)
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
-    code = cli.main(["do one", "--no-stream"])
+    code = cli.main(["do one", "--orchestrate", "--no-stream"])
 
     assert code == 1
     out = capsys.readouterr().out
@@ -260,9 +259,9 @@ def test_main_failed_status_returns_1(monkeypatch, capsys) -> None:
 
 def test_main_streams_plan_worker_and_synth(monkeypatch, capsys) -> None:
     registry, runtime = _one_task_runtime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
-    code = cli.main(["do one"])  # streaming ON by default (no --no-stream)
+    code = cli.main(["do one", "--orchestrate"])  # streaming ON by default (no --no-stream)
 
     assert code == 0
     out = capsys.readouterr().out
@@ -273,18 +272,18 @@ def test_main_streams_plan_worker_and_synth(monkeypatch, capsys) -> None:
 
 def test_summary_shows_zero_subscription_models_for_card(monkeypatch, capsys) -> None:
     registry, runtime = _one_task_runtime()  # billing="card"
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
-    cli.main(["do one", "--no-stream"])
+    cli.main(["do one", "--orchestrate", "--no-stream"])
 
     assert "subscription_models: 0" in capsys.readouterr().out
 
 
 def test_summary_counts_plan_included_and_records_credit(monkeypatch, capsys) -> None:
     registry, runtime = _one_task_runtime(billing="plan_included")
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
-    cli.main(["do one", "--no-stream"])
+    cli.main(["do one", "--orchestrate", "--no-stream"])
 
     out = capsys.readouterr().out
     # Honest label: DISTINCT subscription-billed models seen, not a call count
@@ -297,11 +296,11 @@ def test_summary_counts_plan_included_and_records_credit(monkeypatch, capsys) ->
 
 def test_main_json_summary(monkeypatch, capsys) -> None:
     registry, runtime = _one_task_runtime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
 
     # NOTE: no --no-stream here -- streaming defaults ON, but --json must suppress it
     # on its own (JSON mode = machine mode: exactly one parseable line, no deltas).
-    code = cli.main(["do one", "--json"])
+    code = cli.main(["do one", "--orchestrate", "--json"])
 
     assert code == 0
     out = capsys.readouterr().out
@@ -316,29 +315,25 @@ def test_main_json_summary(monkeypatch, capsys) -> None:
 
 
 class _StubRuntime:
-    """Records whether the orchestrated path was taken at all."""
+    """Records which path the CLI took."""
 
     def __init__(self) -> None:
-        self.calls = 0
-        # The direct path borrows the routing configuration the factory already built,
-        # so the same inventory and objective apply on both paths.
-        self.router = object()
-        self.projector = object()
-        self.registry = Registry([])
-        self.cost_meter = object()
-        self.call_timeout = 120.0
-        # --verify is off by default; the direct branch reads this before wiring
-        # the runtime's detector into the one-call path.
-        self.verify_answer = False
+        self.calls: list[str] = []
+
+    async def aanswer(self, goal, on_text=None):
+        self.calls.append("aanswer")
+        if on_text is not None:
+            on_text("direct ")
+            on_text("answer")
+        return _done("direct answer")
 
     async def aexecute(self, goal, on_text=None, on_worker_text=None):
-        self.calls += 1
-        return RunResult(
-            status="success",
-            final="orchestrated",
-            partial_artifacts={},
-            failed_task=None,
-        )
+        self.calls.append("aexecute")
+        return _done("orchestrated")
+
+
+def _done(final: str) -> RunResult:
+    return RunResult(status="success", final=final, partial_artifacts={}, failed_task=None)
 
 
 class _InterruptRuntime:
@@ -352,9 +347,9 @@ class _InterruptRuntime:
 
 def test_main_keyboard_interrupt_prints_partial_and_returns_130(monkeypatch, capsys) -> None:
     registry = Registry([])
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, _InterruptRuntime(), None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, _InterruptRuntime()))
 
-    code = cli.main(["do one"])  # streaming ON so the partial is collected
+    code = cli.main(["do one", "--orchestrate"])  # streaming ON so the partial is collected
 
     assert code == 130  # 128 + SIGINT
     out = capsys.readouterr().out
@@ -373,9 +368,9 @@ class _RaisingRuntime:
 
 def test_main_planner_provider_error_returns_nonzero_no_traceback(monkeypatch, capsys) -> None:
     registry = Registry([])
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, _RaisingRuntime(), None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, _RaisingRuntime()))
 
-    code = cli.main(["do one", "--no-stream"])
+    code = cli.main(["do one", "--orchestrate", "--no-stream"])
 
     assert code != 0
     err = capsys.readouterr().err
@@ -398,10 +393,10 @@ class _BrokenStdout:
 
 def test_main_broken_pipe_exits_cleanly_without_raising(monkeypatch) -> None:
     registry, runtime = _one_task_runtime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime))
     monkeypatch.setattr(cli.sys, "stdout", _BrokenStdout())
 
-    code = cli.main(["do one", "--no-stream"])  # must not raise BrokenPipeError
+    code = cli.main(["do one", "--orchestrate", "--no-stream"])  # must not raise BrokenPipeError
 
     assert code == 0
 
@@ -599,39 +594,35 @@ def test_the_default_answers_in_one_call(monkeypatch, capsys) -> None:
     +0.041] at 8.8x the cost — the interval bounds its best case near +0.04. A default
     that quietly still orchestrated would charge an order of magnitude for that.
     """
-    called: dict[str, object] = {}
-
-    async def _fake_direct(goal, router, projector, providers, registry, meter, **kw):
-        called["goal"] = goal
-        called["providers"] = providers
-        return RunResult(
-            status="success",
-            final="direct answer",
-            partial_artifacts={},
-            failed_task=None,
-        )
-
-    monkeypatch.setattr("volante.direct.answer_directly", _fake_direct)
-    registry = Registry([])
     runtime = _StubRuntime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, {"m": object()}))
+    monkeypatch.setattr(cli, "_build", lambda args: (Registry([]), runtime))
 
-    code = cli.main(["do one"])
-
-    assert code == 0
-    assert called["goal"] == "do one"
-    assert runtime.calls == 0, "the orchestrated path must not run as well"
+    assert cli.main(["do one"]) == 0
+    assert runtime.calls == ["aanswer"]
     assert "direct answer" in capsys.readouterr().out
+
+
+def test_the_route_line_names_a_task_only_when_there_is_one() -> None:
+    """`__direct__` is the key the one call is stored under, not something to show."""
+    result = _result(estimated=False)
+    result.routing_decisions = {
+        "__direct__": {"selected_model_id": "a/x", "executed_model_id": "a/x"},
+        "T1": {"selected_model_id": "a/y", "executed_model_id": "a/z"},
+    }
+
+    lines = cli._summary_lines(result, Registry([]))
+
+    assert "route: selected=a/x executed=a/x objective=quality" in lines
+    assert "route[T1]: selected=a/y executed=a/z objective=quality" in lines
 
 
 def test_orchestrate_opts_back_into_the_dag_path(monkeypatch) -> None:
     """Still one flag away, because a tool loop is work a single call cannot do."""
-    registry = Registry([])
     runtime = _StubRuntime()
-    monkeypatch.setattr(cli, "_build", lambda args: (registry, runtime, None))
+    monkeypatch.setattr(cli, "_build", lambda args: (Registry([]), runtime))
 
     assert cli.main(["--orchestrate", "do one"]) == 0
-    assert runtime.calls == 1
+    assert runtime.calls == ["aexecute"]
 
 
 def test_the_orchestrate_flag_reaches_the_builder() -> None:

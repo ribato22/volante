@@ -12,7 +12,7 @@
   "tasks": [
     {
       "label": "Volante: Run goal",
-      "detail": "Prompt for a goal and orchestrate it end-to-end (plan → workers → synthesis).",
+      "detail": "Prompt for a goal and stream the answer from the model Volante picks.",
       "type": "process",
       "command": "uv",
       "args": ["run", "volante", "${input:volanteGoal}"],
@@ -73,7 +73,7 @@
     {
       "id": "volanteGoal",
       "type": "promptString",
-      "description": "Goal for Volante to orchestrate",
+      "description": "Goal for Volante",
       "default": "Write a short brief about concurrency in Python"
     }
   ]

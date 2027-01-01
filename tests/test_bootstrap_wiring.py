@@ -7,6 +7,7 @@ from volante.bootstrap import (
     _phase_model_ids,
     _planner_model_id,
     build_providers_from_env,
+    make_direct_runtime_factory,
     make_runtime_factory,
     make_verified_runtime_factory,
     verify_claude_plan_gate,
@@ -438,6 +439,39 @@ async def test_verified_factory_accepts_subscription_planner_after_live_gate():
     assert first.cost_meter.totals()["sub/x"] == Usage(prompt_tokens=11, completion_tokens=7)
     assert second._initial_subscription_calls == 0
     assert second.cost_meter.totals() == {}
+
+
+async def test_direct_factory_makes_no_planner_probe() -> None:
+    """One call plans nothing, so it owes no planning probe.
+
+    On a subscription-only setup the probe is a real `claude -p` run: every `volante "goal"`
+    spent two calls and about five extra seconds to get one answer, and refused to answer at
+    all when the model could not emit plan JSON it was never going to be asked for.
+    """
+
+    class _Counting(FakeProvider):
+        calls = 0
+
+        async def complete(self, req):
+            self.calls += 1
+            return await super().complete(req)
+
+    registry = Registry([_model("sub/x", billing="plan_included", tier=4)])
+    provider = _Counting([_plan_resp("the answer, not a plan")])
+
+    factory = make_direct_runtime_factory(registry, {"sub/x": provider}, "sub/x")
+    assert provider.calls == 0
+
+    result = await factory().aanswer("goal")
+    assert result.final == "the answer, not a plan"
+    assert provider.calls == 1
+
+
+def test_direct_factory_threads_prefer_into_router() -> None:
+    registry = Registry([_model("api/y")])
+    providers = {"api/y": FakeProvider()}
+    runtime = make_direct_runtime_factory(registry, providers, "api/y", prefer="cheap")()
+    assert runtime.router._prefer == "cheap"
 
 
 async def test_verified_factory_fails_closed_for_incompatible_subscription_planner():

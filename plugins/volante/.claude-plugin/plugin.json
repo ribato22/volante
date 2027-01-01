@@ -1,6 +1,6 @@
 {
   "name": "volante",
-  "description": "User-owned model router and orchestration control plane. Bundles the Volante MCP server and /volante:run command so an agent can delegate a goal across configured models.",
+  "description": "User-owned model router and orchestration control plane. Bundles the Volante MCP server and /volante:run command so an agent can hand a goal to whichever configured model is predicted to fit it best.",
   "version": "0.10.1",
   "author": {
     "name": "ribato22"

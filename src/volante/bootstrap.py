@@ -768,6 +768,38 @@ async def ensure_subscription_planner_compatible(
     )
 
 
+def _unpriced_notice(registry: Registry) -> str | None:
+    # A card-billed model priced at zero is NOT free — it is UNPRICED. The generic
+    # OpenAI-compatible slot defaults its rates to 0 because it cannot know what an
+    # arbitrary endpoint charges, so a user pointing it at OpenRouter, DeepSeek or
+    # Groq gets a confident `billed_usd: $0.000000` sitting on top of a real bill.
+    # Ollama's zero is different and must not be flagged: inference runs on the
+    # user's own hardware, so there is no vendor rate to convert and zero is the
+    # truth. The distinction is billing="card" AND both rates zero.
+    # Locally-run models are excluded by provider and by id prefix, because both
+    # spellings exist: bootstrap registers Ollama with provider="ollama", while the
+    # seed inventory reaches the same server through the generic openai_compat
+    # transport. Missing either would flag a model whose zero is simply true.
+    unpriced = sorted(
+        model.id
+        for model in registry.all()
+        if model.billing == "card"
+        and model.cost_per_1k_in == 0.0
+        and model.cost_per_1k_out == 0.0
+        and model.provider != "ollama"
+        and not model.id.startswith("ollama/")
+    )
+    if not unpriced:
+        return None
+    return (
+        "Cost is UNPRICED for "
+        + ", ".join(unpriced)
+        + ": no rate is configured, so these models contribute $0.00 to "
+        "billed_usd while still costing you money. Set the matching "
+        "*_COST_IN / *_COST_OUT to your provider's published rate."
+    )
+
+
 def _runtime_factory(
     registry: Registry,
     providers: dict[str, LLMProvider],
@@ -839,34 +871,8 @@ def _runtime_factory(
                 "network and files. Prefer VOLANTE_SANDBOX=docker."
             )
             print(f"volante: {capability_notice}", file=sys.stderr)
-    # A card-billed model priced at zero is NOT free — it is UNPRICED. The generic
-    # OpenAI-compatible slot defaults its rates to 0 because it cannot know what an
-    # arbitrary endpoint charges, so a user pointing it at OpenRouter, DeepSeek or
-    # Groq gets a confident `billed_usd: $0.000000` sitting on top of a real bill.
-    # Ollama's zero is different and must not be flagged: inference runs on the
-    # user's own hardware, so there is no vendor rate to convert and zero is the
-    # truth. The distinction is billing="card" AND both rates zero.
-    # Locally-run models are excluded by provider and by id prefix, because both
-    # spellings exist: bootstrap registers Ollama with provider="ollama", while the
-    # seed inventory reaches the same server through the generic openai_compat
-    # transport. Missing either would flag a model whose zero is simply true.
-    unpriced = sorted(
-        model.id
-        for model in registry.all()
-        if model.billing == "card"
-        and model.cost_per_1k_in == 0.0
-        and model.cost_per_1k_out == 0.0
-        and model.provider != "ollama"
-        and not model.id.startswith("ollama/")
-    )
-    if unpriced:
-        unpriced_notice = (
-            "Cost is UNPRICED for "
-            + ", ".join(unpriced)
-            + ": no rate is configured, so these models contribute $0.00 to "
-            "billed_usd while still costing you money. Set the matching "
-            "*_COST_IN / *_COST_OUT to your provider's published rate."
-        )
+    unpriced_notice = _unpriced_notice(registry)
+    if unpriced_notice:
         capability_notice = (
             f"{capability_notice} {unpriced_notice}" if capability_notice else unpriced_notice
         )
@@ -960,6 +966,39 @@ def make_runtime_factory(
             "use `await make_verified_runtime_factory(...)`"
         )
     return _runtime_factory(registry, providers, planner_id, prefer=prefer, synthesis=synthesis)
+
+
+def make_direct_runtime_factory(
+    registry: Registry,
+    providers: dict[str, LLMProvider],
+    model_id: str,
+    *,
+    prefer: str = "quality",
+) -> Callable[[], Runtime]:
+    """Factory for runs that answer in one call (:meth:`Runtime.aanswer`).
+
+    Nothing is planned, so a subscription-only setup pays for no planner probe; and one
+    call has no tools, so no sandbox is looked for. To orchestrate, build the Runtime with
+    :func:`make_verified_runtime_factory`, which does both."""
+    planner_id = _planner_model_id(registry, providers, model_id)
+    capability_notice = _unpriced_notice(registry)
+
+    def make_runtime() -> Runtime:
+        cost_meter = CostMeter()
+        return Runtime(
+            supervisor=Supervisor(providers[planner_id], planner_id, cost_meter, prefer=prefer),
+            router=Router(registry, prefer=prefer),
+            projector=Projector(registry),
+            worker=Worker(providers, cost_meter),
+            synthesizer=Synthesizer(providers[planner_id], planner_id, cost_meter),
+            registry=registry,
+            cost_meter=cost_meter,
+            available_tool_names=set(),
+            phase_providers=providers,
+            capability_notice=capability_notice,
+        )
+
+    return make_runtime
 
 
 async def make_verified_runtime_factory(

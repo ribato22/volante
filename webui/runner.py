@@ -23,8 +23,14 @@ def _checks_payload(checks: Any) -> dict[str, Any] | None:
     }
 
 
-async def stream_events(runtime: Any, goal: str) -> AsyncIterator[dict]:
-    """Run ``runtime.aexecute(goal)`` and yield UI events as they happen.
+async def stream_events(
+    runtime: Any, goal: str, *, orchestrate: bool = False
+) -> AsyncIterator[dict]:
+    """Run the goal and yield UI events as they happen.
+
+    One model call (``runtime.aanswer``) by default, which yields ``phase`` deltas of the
+    answer and then the result. ``orchestrate`` runs the planned DAG
+    (``runtime.aexecute``) instead, and the rest of this describes that.
 
     Bridges the engine's synchronous ``on_text`` / ``on_worker_text`` callbacks to
     an ``asyncio.Queue`` that this async generator drains — so planning, per-task
@@ -42,7 +48,7 @@ async def stream_events(runtime: Any, goal: str) -> AsyncIterator[dict]:
     Event shapes::
 
         {"type": "stage",  "stage": "workers" | "synthesis"}  # phase boundary crossed
-        {"type": "phase",  "text": <delta>}              # planning + synthesis
+        {"type": "phase",  "text": <delta>}              # the answer, or planning + synthesis
         {"type": "worker", "task": <id>, "text": <delta>} # a parallel worker's delta
         {"type": "result", "status", "final", "failed_task",
                             "error_code", "error_message", "cost_usd", "billed_usd",
@@ -82,7 +88,10 @@ async def stream_events(runtime: Any, goal: str) -> AsyncIterator[dict]:
 
     async def _run() -> None:
         try:
-            res = await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
+            if orchestrate:
+                res = await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
+            else:
+                res = await runtime.aanswer(goal, on_text=on_text)
             await queue.put(
                 {
                     "type": "result",

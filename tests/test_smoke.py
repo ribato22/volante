@@ -34,6 +34,7 @@ def test_public_api_surface() -> None:
         "build_providers_from_env",
         "default_models",
         "default_registry",
+        "make_direct_runtime_factory",
         "make_runtime_factory",
     }
     assert expected <= set(volante.__all__)

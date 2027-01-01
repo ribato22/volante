@@ -10,9 +10,9 @@ from typing import Any
 from volante import __version__
 from volante.bootstrap import (
     build_providers_from_env,
+    make_direct_runtime_factory,
     make_verified_runtime_factory,
 )
-from volante.providers.base import LLMProvider
 from volante.registry import Registry
 from volante.runtime import Runtime
 from volante.types import RunResult
@@ -24,7 +24,7 @@ _PREFER_CHOICES = ("cash_protect_quota", "quality", "local", "cheap")
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="volante",
-        description="Orchestrate GOAL across your configured models.",
+        description="Send GOAL to one of your configured models and print the answer.",
     )
     parser.add_argument(
         "--version",
@@ -34,7 +34,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         # distribution name (`volante`).
         version=__version__,
     )
-    parser.add_argument("goal", nargs="?", help="the objective to orchestrate")
+    parser.add_argument("goal", nargs="?", help="what you want done")
     parser.add_argument(
         "--list-models",
         action="store_true",
@@ -131,7 +131,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--no-stream",
         action="store_true",
-        help="disable live streaming of plan/worker/synth text",
+        help="print the answer once it is complete instead of streaming it",
     )
     args = parser.parse_args(argv)
     if args.goal is None and not (args.list_models or args.usage or args.calibrate):
@@ -139,15 +139,14 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
-def _build(
-    args: argparse.Namespace,
-) -> tuple[Registry, Runtime, dict[str, LLMProvider] | None]:
+def _build(args: argparse.Namespace) -> tuple[Registry, Runtime]:
     """Build (registry, fresh runtime) from env via bootstrap. The CLI opts into
     subscription providers (include_subscription=True); actual registration still
     requires CLAUDE_CODE_ENABLED / CODEX_ENABLED inside build_providers_from_env,
     which prints the honest "consumes interactive subscription quota" warning
     (§7.2/§9). The shared bootstrap factory performs the live compatibility gate
-    for subscription-only planners, so CLI, MCP, and Web UI enforce one policy."""
+    for subscription-only planners, so CLI, MCP, and Web UI enforce one policy; a
+    one-call run plans nothing and is not charged for that gate."""
     registry, providers, model_id = build_providers_from_env(
         prefer=args.prefer, include_subscription=True
     )
@@ -163,20 +162,21 @@ def _build(
         if args.model not in providers:
             raise RuntimeError(f"model {args.model!r} is not configured")
         model_id = args.model
-    make_runtime = asyncio.run(
-        make_verified_runtime_factory(registry, providers, model_id, prefer=args.prefer)
-    )
-    runtime = make_runtime()
-    runtime.verify_answer = bool(getattr(args, "verify", False))
-    # Returned rather than attached to the Runtime: the direct path does not use a
-    # Runtime at all, and hanging an attribute on one to smuggle providers across would
-    # make two paths look like one.
-    # Direct is the DEFAULT. Measured across 72 paired runs, orchestration scored
+    # One call is the DEFAULT. Measured across 72 paired runs, orchestration scored
     # -0.047 against it [95% CI -0.135, +0.041] at 8.8x the cost: the interval bounds
     # its best case at roughly +0.04, which is not worth an order of magnitude. It stays
     # one flag away for the work it is genuinely needed for — a tool loop.
-    direct = None if getattr(args, "orchestrate", False) else providers
-    return registry, runtime, direct
+    if args.orchestrate:
+        make_runtime = asyncio.run(
+            make_verified_runtime_factory(registry, providers, model_id, prefer=args.prefer)
+        )
+    else:
+        make_runtime = make_direct_runtime_factory(
+            registry, providers, model_id, prefer=args.prefer
+        )
+    runtime = make_runtime()
+    runtime.verify_answer = args.verify
+    return registry, runtime
 
 
 def _unpriced_models(result: RunResult, registry: Registry) -> list[str]:
@@ -270,9 +270,9 @@ def _summary_lines(result: RunResult, registry: Registry) -> list[str]:
             None,
         )
         score = f" score={selected_score:.2f}" if isinstance(selected_score, float) else ""
+        label = "route" if task_id == "__direct__" else f"route[{task_id}]"
         lines.append(
-            f"route[{task_id}]: selected={selected} executed={executed} "
-            f"objective={objective}{score}"
+            f"{label}: selected={selected} executed={executed} objective={objective}{score}"
         )
     return lines
 
@@ -601,62 +601,22 @@ async def _aexecute(
     runtime: Runtime,
     goal: str,
     *,
+    orchestrate: bool,
     stream: bool,
     collected: list[str],
-    direct_providers: dict[str, LLMProvider] | None = None,
 ) -> RunResult:
-    if direct_providers is not None:
-        # One call, router still choosing. Streamed the same way so the two paths look
-        # the same to a user comparing them.
-        from volante.direct import answer_directly
-
-        def on_direct(delta: str) -> None:
-            collected.append(delta)
-            sys.stdout.write(delta)
-            sys.stdout.flush()
-
-        async def _direct_verify(goal: str, final: str, run_id: str) -> tuple[Any, int]:
-            # The direct path never runs aexecute, so the Runtime's per-call gate is
-            # not installed and its own counter never moves. Count the detector's ONE
-            # derive call here, by the planner's billing, so subscription totals stay
-            # comparable between the two paths. Same package: the Runtime itself reads
-            # supervisor._model_id in _verify_final.
-            extra = 0
-            try:
-                billing = runtime.registry.get(runtime.supervisor._model_id).billing
-            except ValueError:
-                pass
-            else:
-                if billing in ("plan_included", "plan_credit"):
-                    extra = 1
-            checks = await runtime._verify_final(goal, final, run_id)
-            return checks, extra
-
-        return await answer_directly(
-            goal,
-            runtime.router,
-            runtime.projector,
-            direct_providers,
-            runtime.registry,
-            runtime.cost_meter,
-            call_timeout=runtime.call_timeout,
-            on_text=on_direct if stream else None,
-            verify=_direct_verify if runtime.verify_answer else None,
-        )
-    if not stream:
-        return await runtime.aexecute(goal)
-
-    def on_text(delta: str) -> None:  # planning + synthesis (sequential phases)
+    def on_text(delta: str) -> None:  # the answer, or planning + synthesis
         collected.append(delta)
         sys.stdout.write(delta)
         sys.stdout.flush()
 
     def on_worker(task_id: str, delta: str) -> None:  # parallel workers, labeled
-        chunk = f"[{task_id}] {delta}"
-        collected.append(chunk)
-        sys.stdout.write(chunk)
-        sys.stdout.flush()
+        on_text(f"[{task_id}] {delta}")
 
+    if not orchestrate:
+        return await runtime.aanswer(goal, on_text if stream else None)
+    if not stream:
+        return await runtime.aexecute(goal)
     return await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
 
 
@@ -704,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         _print_inventory(registry, json_mode=args.json)
         return 0
     try:
-        registry, runtime, direct_providers = _build(args)
+        registry, runtime = _build(args)
     except (RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -720,9 +680,9 @@ def main(argv: list[str] | None = None) -> int:
             _aexecute(
                 runtime,
                 args.goal,
+                orchestrate=args.orchestrate,
                 stream=stream,
                 collected=collected,
-                direct_providers=direct_providers,
             )
         )
         record_run(result, goal=args.goal, prefer=args.prefer, source="cli")

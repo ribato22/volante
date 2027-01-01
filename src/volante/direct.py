@@ -46,11 +46,6 @@ from volante.types import RunResult, Task, TextBlock, validate_goal
 _DIRECT_TASK_TYPE = "code"
 _DIRECT_DIFFICULTY = "medium"
 
-# Same billing families the Runtime's per-call subscription gate counts
-# (runtime._is_subscription). Duplicated rather than imported: direct.py must not
-# pull runtime.py into what is deliberately a Runtime-free path.
-_SUBSCRIPTION_BILLING = frozenset({"plan_included", "plan_credit"})
-
 
 async def answer_directly(
     goal: str,
@@ -63,6 +58,7 @@ async def answer_directly(
     call_timeout: float = 120.0,
     on_text: Any = None,
     verify: Callable[[str, str, str], Awaitable[Any]] | None = None,
+    before_call: Callable[[str], None] | None = None,
 ) -> RunResult:
     """Route the goal, call the chosen model once, return the same RunResult shape.
 
@@ -71,12 +67,13 @@ async def answer_directly(
     diverge exactly where a user compares them.
 
     ``verify`` (optional) is awaited once after a successful answer as
-    ``await verify(goal, final, run_id)``, mirroring the Runtime's opt-in detector. It
-    may return ``(checks, extra_subscription_calls)`` so the caller can fold any
-    subscription calls the detector itself made into the run's count; a bare ``checks``
-    result is accepted and counts nothing extra. The direct path never lets the
-    detector fail a good run: any error it raises is swallowed and reported as no
-    checks.
+    ``await verify(goal, final, run_id)``, mirroring the Runtime's opt-in detector. The
+    direct path never lets the detector fail a good run: any error it raises is
+    swallowed and reported as no checks.
+
+    ``before_call`` (optional) sees each model id before it is called and refuses the
+    attempt by raising ``ProviderError``. ``Runtime.aanswer``, the entry point every
+    surface uses, counts and caps subscription calls with it.
     """
     validate_goal(goal)
     started = time.perf_counter()
@@ -96,7 +93,6 @@ async def answer_directly(
     }
 
     last_error: Exception | None = None
-    sub_calls = 0
     for model_id in ranked:
         if model_id not in providers:
             continue
@@ -115,18 +111,12 @@ async def answer_directly(
                 }
             )
             continue
-        # Count PHYSICAL calls to subscription-billed models exactly like the
-        # Runtime's gate does (_before_model_call): every attempt reserves one,
-        # success or failure. Unregistered models count nothing (same rule).
-        try:
-            if registry.get(model_id).billing in _SUBSCRIPTION_BILLING:
-                sub_calls += 1
-        except ValueError:
-            pass
         req = projector.project(task, model_id, Blackboard(goal, [task]))
         req.run_id = run_id
         req.task_id = task.id
         try:
+            if before_call is not None:
+                before_call(model_id)
             resp = await call_provider(providers[model_id], req, on_text)
             note_success(model_id)
         except (ProviderError, TimeoutError) as exc:
@@ -149,20 +139,13 @@ async def answer_directly(
             continue
         trace["executed_model_id"] = model_id
         checks = None
-        extra_sub_calls = 0
         if verify is not None:
             try:
-                outcome = await verify(goal, final, run_id)
+                checks = await verify(goal, final, run_id)
             except Exception:  # noqa: BLE001 - a broken detector must not fail a good run
-                outcome = None
-            if isinstance(outcome, tuple) and len(outcome) == 2:
-                checks, extra = outcome
-                if isinstance(extra, int):
-                    extra_sub_calls = max(0, extra)
-            else:
-                checks = outcome
-        # Close out AFTER verification: the detector may have consumed tokens and
-        # subscription calls of its own, and the dollar figures must tell the truth.
+                checks = None
+        # Close out AFTER verification: the detector may have consumed tokens of its
+        # own, and the dollar figures must tell the truth.
         billed, credit = cost_meter.costs_usd(registry)
         return RunResult(
             status="success",
@@ -176,7 +159,6 @@ async def answer_directly(
             credit_usd=credit,
             checks=checks,
             routing_decisions={"__direct__": trace},
-            subscription_calls=sub_calls + extra_sub_calls,
             cost_estimated=cost_meter.has_estimated(),
         )
 
@@ -196,6 +178,5 @@ async def answer_directly(
         if last_error
         else "no configured model could answer",
         routing_decisions={"__direct__": trace},
-        subscription_calls=sub_calls,
         cost_estimated=cost_meter.has_estimated(),
     )

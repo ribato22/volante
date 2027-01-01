@@ -8,9 +8,23 @@ from webui.runner import stream_events
 
 
 @pytest.mark.asyncio
+async def test_default_web_run_emits_no_stage_events() -> None:
+    """One call has no plan, no workers and no synthesis to report progress on."""
+    events = [ev async for ev in stream_events(demo_runtime_factory()(), "demo goal")]
+
+    assert {e["type"] for e in events} == {"phase", "result"}
+    result = events[-1]
+    assert result["type"] == "result"
+    assert result["status"] == "success"
+    assert "Python concurrency" in result["final"]
+    assert "".join(e["text"] for e in events if e["type"] == "phase") == result["final"]
+    assert list(result["routing_decisions"]) == ["__direct__"]
+
+
+@pytest.mark.asyncio
 async def test_stream_events_emits_plan_workers_and_result() -> None:
     make = demo_runtime_factory()
-    events = [ev async for ev in stream_events(make(), "demo goal")]
+    events = [ev async for ev in stream_events(make(), "demo goal", orchestrate=True)]
 
     types = [e["type"] for e in events]
     assert "phase" in types  # planning + synthesis streamed via on_text
@@ -33,7 +47,7 @@ async def test_stream_events_emits_plan_workers_and_result() -> None:
 @pytest.mark.asyncio
 async def test_stream_events_surfaces_error() -> None:
     class _Boom:
-        async def aexecute(self, goal, on_text=None, on_worker_text=None):
+        async def aanswer(self, goal, on_text=None):
             raise RuntimeError("kaboom")
 
     events = [ev async for ev in stream_events(_Boom(), "g")]
@@ -46,7 +60,7 @@ async def test_closing_stream_cancels_expensive_runtime() -> None:
     cancelled = asyncio.Event()
 
     class _Slow:
-        async def aexecute(self, goal, on_text=None, on_worker_text=None):
+        async def aanswer(self, goal, on_text=None):
             assert on_text is not None
             on_text("started")
             started.set()
@@ -83,7 +97,7 @@ async def test_result_event_carries_checks_or_none() -> None:
     from volante.verify import CheckReport
 
     class _Verified:
-        async def aexecute(self, goal, on_text=None, on_worker_text=None):
+        async def aanswer(self, goal, on_text=None):
             return RunResult(
                 status="success",
                 final="answer",

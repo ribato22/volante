@@ -10,7 +10,7 @@ from volante_mcp.server import build_server  # noqa: E402 - after importorskip
 
 
 class _FakeRuntime:
-    async def aexecute(self, goal, on_text=None, on_worker_text=None):
+    async def aanswer(self, goal, on_text=None):
         class _R:
             status = "success"
             final = f"answered: {goal}"
@@ -33,6 +33,15 @@ async def test_volante_run_tool_returns_formatted_answer() -> None:
     server = build_server(runtime_factory=lambda: _FakeRuntime())
     result = await server.call_tool("volante_run", {"goal": "greet the world"})
     assert "answered: greet the world" in str(result)
+
+
+async def test_tool_schema_says_when_to_orchestrate() -> None:
+    """The calling agent decides from this text alone. Now that one call is the default,
+    work that needs a tool would silently come back unexecuted unless it knows to ask."""
+    tool = next(t for t in await build_server().list_tools() if t.name == "volante_run")
+
+    assert tool.inputSchema["properties"]["orchestrate"]["default"] is False
+    assert "run code, read a file or fetch a URL" in " ".join(tool.description.split())
 
 
 def test_published_schema_names_the_legal_objectives() -> None:

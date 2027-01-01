@@ -13,6 +13,7 @@ from __future__ import annotations
 from volante.bootstrap import (
     NoProvidersConfiguredError,
     build_providers_from_env,
+    make_direct_runtime_factory,
     make_runtime_factory,
     make_verified_runtime_factory,
 )
@@ -89,6 +90,7 @@ __all__ = [
     "load_quality_profiles_file",
     "load_model_overrides",
     "load_model_overrides_file",
+    "make_direct_runtime_factory",
     "make_runtime_factory",
     "make_verified_runtime_factory",
     "parse_model_list",

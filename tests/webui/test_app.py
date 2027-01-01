@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -34,9 +35,54 @@ def test_stream_endpoint_streams_events_to_result() -> None:
     assert r.status_code == 200
     assert "text/event-stream" in r.headers["content-type"]
     body = r.text
-    assert '"type": "worker"' in body
+    assert '"type": "worker"' not in body  # one call unless the box is ticked
     assert '"type": "result"' in body
     assert '"status": "success"' in body
+
+
+def test_the_page_asks_before_it_makes_several_calls() -> None:
+    page = _client().get("/").text
+    box = re.search(r'<input[^>]*id="orchestrate"[^>]*>', page)
+
+    assert box is not None
+    assert 'type="checkbox"' in box.group(0)
+    assert "checked" not in box.group(0)
+    assert "Orchestrate (several model calls)" in page
+
+
+def test_ticking_orchestrate_runs_the_dag() -> None:
+    client = _client()
+    created = client.post("/runs", json={"goal": "hello", "orchestrate": True})
+    body = client.get(f"/runs/{created.json()['run_id']}/events").text
+
+    assert '"type": "worker"' in body
+    assert '"status": "success"' in body
+
+
+def test_orchestrate_must_be_a_boolean() -> None:
+    """The string "false" is truthy; reading it as yes would spend several calls."""
+    r = _client().post("/runs", json={"goal": "hello", "orchestrate": "false"})
+    assert r.status_code == 422
+
+
+def test_an_orchestrated_run_uses_the_factory_built_for_it() -> None:
+    """One call needs no planner probe, so the two kinds of run come from two factories."""
+    built: list[str] = []
+
+    def _direct():
+        built.append("one call")
+        return demo_runtime_factory()()
+
+    async def _orchestrated():
+        built.append("dag")
+        return demo_runtime_factory()()
+
+    client = TestClient(create_app(_direct, orchestrate_factory=_orchestrated))
+    for body in ({"goal": "a"}, {"goal": "b", "orchestrate": True}):
+        run_id = client.post("/runs", json=body).json()["run_id"]
+        assert '"status": "success"' in client.get(f"/runs/{run_id}/events").text
+
+    assert built == ["one call", "dag"]
 
 
 def test_legacy_goal_in_query_endpoint_is_not_available() -> None:
@@ -152,7 +198,7 @@ def test_build_runtime_factory_demo_when_no_providers(monkeypatch) -> None:
         "OLLAMA_BASE_URL",
     ):
         monkeypatch.delenv(k, raising=False)
-    factory, mode = build_runtime_factory()
+    factory, _orchestrated, mode = build_runtime_factory()
     assert mode.startswith("demo")
     assert callable(factory)
 
@@ -340,9 +386,11 @@ async def test_demo_run_reports_no_cash_because_it_spends_none() -> None:
     Priced at zero at the source: the demo ModelInfo. Nothing downstream then has to
     know it was a demo in order to avoid lying.
     """
-    result = await demo_runtime_factory()().aexecute("write a haiku about concurrency")
+    make = demo_runtime_factory()
+    for run in (make().aanswer, make().aexecute):
+        result = await run("write a haiku about concurrency")
 
-    assert result.status == "success"
-    assert result.cost_usd == 0.0
-    assert result.billed_usd == 0.0
-    assert result.credit_usd == 0.0
+        assert result.status == "success"
+        assert result.cost_usd == 0.0
+        assert result.billed_usd == 0.0
+        assert result.credit_usd == 0.0

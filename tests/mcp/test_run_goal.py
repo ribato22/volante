@@ -35,8 +35,15 @@ class _FakeRuntime:
     def __init__(self, res: _FakeResult) -> None:
         self._res = res
         self.seen_goal: str | None = None
+        self.calls: list[str] = []
+
+    async def aanswer(self, goal, on_text=None):
+        self.calls.append("aanswer")
+        self.seen_goal = goal
+        return self._res
 
     async def aexecute(self, goal, on_text=None, on_worker_text=None):
+        self.calls.append("aexecute")
         self.seen_goal = goal
         return self._res
 
@@ -51,6 +58,20 @@ async def test_run_goal_maps_runresult_to_dict() -> None:
     assert out["duration_ms"] == 61569
     assert out["subscription_calls"] == 2
     assert out["routing_decisions"]["research"]["selected_model_id"] == "provider/strong"
+
+
+async def test_default_is_one_call() -> None:
+    """The same goal cost 5 model calls through MCP and 1 through the CLI, for an
+    orchestration that 72 paired runs could not show to be better."""
+    rt = _FakeRuntime(_FakeResult())
+    await run_goal("x", runtime_factory=lambda: rt)
+    assert rt.calls == ["aanswer"]
+
+
+async def test_orchestrate_opts_into_the_dag() -> None:
+    rt = _FakeRuntime(_FakeResult())
+    await run_goal("x", orchestrate=True, runtime_factory=lambda: rt)
+    assert rt.calls == ["aexecute"]
 
 
 async def test_run_goal_trims_and_forwards_goal() -> None:
@@ -88,6 +109,23 @@ def test_format_result_success_has_answer_and_ledger() -> None:
     assert "subscription calls 2" in s
     assert "research: provider/strong (quality)" in s
     assert "61.6s" in s
+
+
+def test_footer_of_a_one_call_run_names_the_model_not_an_internal_key() -> None:
+    s = format_result(
+        {
+            "status": "success",
+            "final": "the answer",
+            "routing_decisions": {
+                "__direct__": {
+                    "selected_model_id": "provider/strong",
+                    "executed_model_id": "provider/backup",
+                }
+            },
+        }
+    )
+    assert "routes: provider/strong → provider/backup (quality)" in s
+    assert "__direct__" not in s
 
 
 def test_format_result_failure_notes_failed_task() -> None:
@@ -203,13 +241,38 @@ async def test_default_factory_uses_shared_verified_bootstrap(monkeypatch) -> No
         return sentinel
 
     monkeypatch.setattr("volante.bootstrap.make_verified_runtime_factory", _verified)
-    assert await _default_runtime_factory("cash_protect_quota") is sentinel
+    server_mod._reset_factory_cache()
+    assert await _default_runtime_factory("cash_protect_quota", orchestrate=True) is sentinel
     assert seen == {
         "registry": "registry",
         "providers": "providers",
         "model_id": "baseline",
         "prefer": "cash_protect_quota",
     }
+
+
+async def test_one_call_factory_skips_the_live_planner_probe(monkeypatch) -> None:
+    """The probe is a real subscription call that only a planner needs."""
+    sentinel = lambda: _FakeRuntime(_FakeResult())  # noqa: E731
+    seen: list[object] = []
+
+    async def _probe(*args, **kwargs):
+        raise AssertionError("probed the planner for a run that plans nothing")
+
+    def _direct(registry, providers, model_id, *, prefer):
+        seen.append((registry, providers, model_id, prefer))
+        return sentinel
+
+    monkeypatch.setattr(
+        "volante.bootstrap.build_providers_from_env",
+        lambda **kwargs: ("registry", "providers", "baseline"),
+    )
+    monkeypatch.setattr("volante.bootstrap.make_verified_runtime_factory", _probe)
+    monkeypatch.setattr("volante.bootstrap.make_direct_runtime_factory", _direct)
+    server_mod._reset_factory_cache()
+
+    assert await _default_runtime_factory("cheap") is sentinel
+    assert seen == [("registry", "providers", "baseline", "cheap")]
 
 
 def test_format_result_marks_estimated_amounts() -> None:
@@ -287,7 +350,7 @@ def test_format_result_omits_the_notice_when_fully_capable() -> None:
 # it exactly once to the first Runtime created from it". The Web UI reuses it. The MCP
 # server rebuilt it per tool call, so an IDE agent paid an extra interactive-quota
 # call and ~5 s of latency on every single volante_run, forever, re-verifying what the
-# previous call verified seconds earlier.
+# previous call verified seconds earlier. Only orchestrated runs plan, so only they probe.
 
 
 async def test_default_factory_is_built_once_and_reused(monkeypatch) -> None:
@@ -308,14 +371,15 @@ async def test_default_factory_is_built_once_and_reused(monkeypatch) -> None:
     server_mod._reset_factory_cache()
 
     for _ in range(3):
-        assert await server_mod._default_runtime_factory(None) is sentinel
+        assert await server_mod._default_runtime_factory(None, orchestrate=True) is sentinel
 
     assert builds == 1, f"the live preflight ran {builds} times for 3 calls"
 
 
-async def test_a_different_objective_gets_its_own_factory(monkeypatch) -> None:
-    """`prefer` changes the Router the factory builds, so the cache is keyed by it."""
-    seen: list[str] = []
+async def test_each_objective_and_path_gets_its_own_factory(monkeypatch) -> None:
+    """`prefer` changes the Router the factory builds, and a one-call factory was never
+    probed for planning, so the cache is keyed by both."""
+    seen: list[object] = []
 
     monkeypatch.setattr(
         "volante.bootstrap.build_providers_from_env",
@@ -323,17 +387,23 @@ async def test_a_different_objective_gets_its_own_factory(monkeypatch) -> None:
     )
 
     async def _verified(registry, providers, model_id, *, prefer):
-        seen.append(prefer)
+        seen.append((prefer, "dag"))
+        return lambda: _FakeRuntime(_FakeResult())
+
+    def _direct(registry, providers, model_id, *, prefer):
+        seen.append((prefer, "one call"))
         return lambda: _FakeRuntime(_FakeResult())
 
     monkeypatch.setattr("volante.bootstrap.make_verified_runtime_factory", _verified)
+    monkeypatch.setattr("volante.bootstrap.make_direct_runtime_factory", _direct)
     server_mod._reset_factory_cache()
 
     await server_mod._default_runtime_factory("quality")
     await server_mod._default_runtime_factory("cheap")
+    await server_mod._default_runtime_factory("quality", orchestrate=True)
     await server_mod._default_runtime_factory("quality")
 
-    assert seen == ["quality", "cheap"]
+    assert seen == [("quality", "one call"), ("cheap", "one call"), ("quality", "dag")]
 
 
 async def test_unknown_objective_is_rejected_before_anything_is_paid_for(

@@ -256,7 +256,6 @@ def test_distribution_surfaces_describe_evidence_based_routing_without_overclaim
         # forbidden "best capable model" wording precisely because it was not listed.
         ".claude-plugin/marketplace.json",
         "plugins/volante/commands/run.md",
-        "plugins/volante/skills/orchestrate/SKILL.md",
     )
     required = " ".join(
         (
@@ -270,6 +269,25 @@ def test_distribution_surfaces_describe_evidence_based_routing_without_overclaim
         assert required in normalized
         assert "best capable model" not in normalized.lower()
         assert "best-quality capable model" not in normalized.lower()
+
+
+def test_no_distribution_surface_promises_a_plan_by_default() -> None:
+    """`volante_run` answers in one call unless it is told to orchestrate.
+
+    An agent or a person reading "plans a task DAG" would expect, and budget for, work
+    that no longer happens. The surfaces may describe the DAG only as the opt-in it is.
+    """
+    for path in (
+        "server.json",
+        "mcpb/manifest.json",
+        ".claude-plugin/marketplace.json",
+        "plugins/volante/.claude-plugin/plugin.json",
+        "plugins/volante/README.md",
+        "plugins/volante/commands/run.md",
+    ):
+        text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+        if "DAG" in text or "synthesize" in text:
+            assert "orchestrate: true" in text or "orchestrate=true" in text, path
 
 
 def test_no_vscode_task_interpolates_input_into_a_shell() -> None:

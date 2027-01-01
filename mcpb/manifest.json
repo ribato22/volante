@@ -3,7 +3,7 @@
   "name": "volante",
   "display_name": "Volante",
   "version": "0.10.1",
-  "description": "User-owned model routing and orchestration: plan a task DAG, then route each task to the best predicted fit from configured metadata/evidence after hard-capability filtering.",
+  "description": "User-owned model router: sends your goal to the best predicted fit from configured metadata/evidence after hard-capability filtering, and answers in one call. orchestrate: true plans a task DAG across your models instead.",
   "author": { "name": "ribato22", "url": "https://github.com/ribato22/volante" },
   "homepage": "https://github.com/ribato22/volante",
   "documentation": "https://github.com/ribato22/volante#readme",

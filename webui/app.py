@@ -5,7 +5,7 @@ import hmac
 import json
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -18,7 +18,7 @@ _INDEX_HTML = """<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="dark" />
-<title>Volante — live orchestration</title>
+<title>Volante — live run</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b5cf6' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='5' cy='6' r='2.2'/%3E%3Ccircle cx='19' cy='6' r='2.2'/%3E%3Ccircle cx='12' cy='18' r='2.2'/%3E%3Cpath d='M6.6 8 10.7 15.6M17.4 8 13.3 15.6'/%3E%3C/svg%3E" />
 
 <style>
@@ -98,7 +98,14 @@ _INDEX_HTML = """<!doctype html>
   .composer { padding:16px; margin-bottom:18px; }
   .composer label { display:block; font-size:12px; font-weight:600; letter-spacing:.04em;
     text-transform:uppercase; color:var(--muted); margin-bottom:9px; }
-  form { display:flex; gap:10px; }
+  form { display:grid; grid-template-columns:1fr auto; gap:10px; }
+  form .opt { grid-row:2; grid-column:1 / -1; display:flex; align-items:center; gap:9px; margin:0;
+    min-height:24px; font-size:13.5px; font-weight:500; letter-spacing:0; text-transform:none;
+    color:var(--fg-dim); cursor:pointer; justify-self:start; }
+  form .opt input { width:17px; height:17px; margin:0; accent-color:var(--accent); cursor:pointer; }
+  form .opt input:focus-visible { outline:2px solid var(--accent-2); outline-offset:2px; }
+  form .opt input:disabled { cursor:default; }
+  [hidden] { display:none !important; }
   .input-wrap { position:relative; flex:1; display:flex; align-items:center; }
   .input-wrap svg { position:absolute; left:13px; width:18px; height:18px; color:var(--faint); pointer-events:none; }
   input#goal {
@@ -109,7 +116,7 @@ _INDEX_HTML = """<!doctype html>
   input#goal:focus-visible { outline:none; border-color:var(--accent);
     box-shadow:0 0 0 3px var(--accent-soft); }
   button#run {
-    display:inline-flex; align-items:center; gap:8px; flex:none; cursor:pointer;
+    display:inline-flex; align-items:center; gap:8px; align-self:end; cursor:pointer;
     background:linear-gradient(180deg,var(--accent-2),var(--accent)); color:#fff;
     border:0; border-radius:var(--r-sm); padding:0 20px; min-height:48px;
     font:600 15px var(--sans); letter-spacing:.01em;
@@ -217,7 +224,8 @@ _INDEX_HTML = """<!doctype html>
 
   /* ---- responsive ------------------------------------------------------ */
   @media (max-width:640px) {
-    form { flex-direction:column; }
+    form { grid-template-columns:1fr; }
+    form .opt { grid-row:auto; }
     button#run { justify-content:center; min-height:46px; }
     .brand .tag { display:none; }
     .step { min-width:78px; }
@@ -241,7 +249,7 @@ _INDEX_HTML = """<!doctype html>
     </span>
     <div>
       <h1>Volante</h1>
-      <div class="tag">Multi-model orchestration, streamed live</div>
+      <div class="tag">Picks one of your models and streams its answer</div>
     </div>
   </div>
   <div class="spacer"></div>
@@ -257,7 +265,7 @@ _INDEX_HTML = """<!doctype html>
 <main>
   <section class="card composer">
     <form id="f">
-      <div style="flex:1">
+      <div>
         <label for="goal">Goal</label>
         <div class="input-wrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 8 4 4-4 4"/><path d="M13 16h4"/></svg>
@@ -266,6 +274,7 @@ _INDEX_HTML = """<!doctype html>
             value="Write a short brief about concurrency in Python" />
         </div>
       </div>
+      <label class="opt"><input type="checkbox" id="orchestrate" name="orchestrate" />Orchestrate (several model calls)</label>
       <button id="run" type="submit">
         <svg class="ico-run" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
         <svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.5" opacity=".9"/></svg>
@@ -405,9 +414,19 @@ function setStatus(run, label) {
   $("status-text").textContent = label;
 }
 
+// One call has no plan, workers or synthesis to show, so those parts stay hidden.
+const orchestrating = () => $("orchestrate").checked;
+function showMode() {
+  document.querySelectorAll('#stepper, .panel:not([data-phase="result"])')
+    .forEach((el) => { el.hidden = !orchestrating(); });
+}
+$("orchestrate").addEventListener("change", showMode);
+showMode();
+
 function setBusy(busy) {
   const b = $("run");
   b.disabled = busy;
+  $("orchestrate").disabled = busy;
   b.dataset.busy = busy ? "1" : "0";
   $("run-label").textContent = busy ? "Running" : "Run";
 }
@@ -418,7 +437,12 @@ function reset() {
   $("workers").textContent = "";
   $("result").textContent = "";
   PHASES.forEach((p) => setPhase(p, "pending"));
-  advanceTo("plan");
+  if (orchestrating()) {
+    advanceTo("plan");
+  } else {
+    setPhase("result", "active");
+    $("result").appendChild(Object.assign(document.createElement("pre"), { id: "live" }));
+  }
   setStatus("running", "Running");
   setBusy(true);
 }
@@ -538,7 +562,8 @@ function renderResult(ev) {
       const objective = decision.objective || "quality";
       routes.appendChild(Object.assign(document.createElement("div"), {
         className: "route",
-        textContent: task + ": " + selected + fallback + " · " + objective
+        // One call has no task to name; "__direct__" is only the key it is stored under.
+        textContent: (task === "__direct__" ? "" : task + ": ") + selected + fallback + " · " + objective
       }));
     });
     r.appendChild(routes);
@@ -564,12 +589,15 @@ function onEvent(ev) {
     }
     workerPane(ev.task).textContent += ev.text;
   } else if (ev.type === "phase") {
-    // Plan streams before workers; synthesis after. Route by the active phase.
+    // One call streams its answer. Otherwise plan streams before workers and synthesis
+    // after, so route by the active phase.
     const synthActive = document.querySelector('.step[data-phase="synthesis"]').dataset.state === "active";
-    (synthActive ? $("synth") : $("plan")).textContent += ev.text;
+    (!orchestrating() ? $("live") : synthActive ? $("synth") : $("plan")).textContent += ev.text;
   } else if (ev.type === "result") {
     const ok = ev.status === "success";
-    if (ok) {
+    if (!orchestrating()) {
+      setPhase("result", ok ? "done" : "failed");
+    } else if (ok) {
       PHASES.forEach((p) => setPhase(p, "done"));
     } else {
       if (ev.failed_task) { setWorkerState(ev.failed_task, "failed"); setPhase("workers", "failed"); }
@@ -604,6 +632,7 @@ $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
   const goal = $("goal").value.trim();
   if (!goal) { $("goal").focus(); return; }
+  const body = JSON.stringify({ goal, orchestrate: orchestrating() });
   reset();
   let token = sessionStorage.getItem("volante-ui-token") || "";
   let response = await fetch("/runs", {
@@ -612,7 +641,7 @@ $("f").addEventListener("submit", async (e) => {
       "Content-Type": "application/json",
       ...(token ? { "Authorization": "Bearer " + token } : {})
     },
-    body: JSON.stringify({goal})
+    body
   });
   if (response.status === 401) {
     token = window.prompt("Volante UI access token") || "";
@@ -623,7 +652,7 @@ $("f").addEventListener("submit", async (e) => {
         "Content-Type": "application/json",
         ...(token ? { "Authorization": "Bearer " + token } : {})
       },
-      body: JSON.stringify({goal})
+      body
     });
   }
   if (!response.ok) {
@@ -1003,6 +1032,7 @@ _USAGE_HTML = """<!doctype html>
 def create_app(
     runtime_factory: Callable[[], Any],
     *,
+    orchestrate_factory: Callable[[], Awaitable[Any]] | None = None,
     auth_token: str | None = None,
     max_goal_chars: int = 20_000,
     max_concurrent_runs: int = 2,
@@ -1011,7 +1041,8 @@ def create_app(
     usage_limit: int = 200,
 ) -> Any:
     """Build the FastAPI app. `runtime_factory` returns a fresh Runtime per run
-    (the Supervisor is non-re-entrant). fastapi is imported lazily so `import
+    (the Supervisor is non-re-entrant). Runs that ask to orchestrate get theirs from
+    `orchestrate_factory` when one is given. fastapi is imported lazily so `import
     webui.app` works without the `ui` extra installed.
 
     Goals are created with POST and exchanged for a one-use opaque run id before
@@ -1042,7 +1073,7 @@ def create_app(
         TrustedHostMiddleware,
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "testserver", "[::1]"],
     )
-    pending: dict[str, tuple[str, float]] = {}
+    pending: dict[str, tuple[str, bool, float]] = {}
     active = 0
     state_lock = asyncio.Lock()
 
@@ -1139,9 +1170,12 @@ def create_app(
                 status_code=413,
                 detail=f"goal exceeds the {max_goal_chars}-character limit.",
             )
+        orchestrate = body.get("orchestrate", False)
+        if not isinstance(orchestrate, bool):
+            raise HTTPException(status_code=422, detail="orchestrate must be true or false.")
         now = time.monotonic()
         async with state_lock:
-            expired = [run_id for run_id, (_, expiry) in pending.items() if expiry <= now]
+            expired = [run_id for run_id, (*_, expiry) in pending.items() if expiry <= now]
             for run_id in expired:
                 pending.pop(run_id, None)
             if active + len(pending) >= max_concurrent_runs:
@@ -1150,7 +1184,7 @@ def create_app(
                     detail="The Volante UI run limit has been reached; retry after a run completes.",
                 )
             run_id = secrets.token_urlsafe(32)
-            pending[run_id] = (goal, now + pending_ttl_s)
+            pending[run_id] = (goal, orchestrate, now + pending_ttl_s)
         return {"run_id": run_id}
 
     @app.get("/runs/{run_id}/events")
@@ -1159,9 +1193,9 @@ def create_app(
         now = time.monotonic()
         async with state_lock:
             item = pending.pop(run_id, None)
-            if item is None or item[1] <= now:
+            if item is None or item[2] <= now:
                 raise HTTPException(status_code=404, detail="Unknown or expired run id.")
-            goal = item[0]
+            goal, orchestrate, _ = item
             active += 1
 
         released = False
@@ -1180,7 +1214,10 @@ def create_app(
         async def gen():
             try:
                 try:
-                    runtime = runtime_factory()
+                    if orchestrate and orchestrate_factory is not None:
+                        runtime = await orchestrate_factory()
+                    else:
+                        runtime = runtime_factory()
                 except Exception as exc:  # noqa: BLE001 — user-facing surface: no tracebacks
                     # A factory that cannot build (no provider, registry error, bad
                     # override) used to close the stream with no event at all: the
@@ -1208,7 +1245,7 @@ def create_app(
                     record_run(failure, goal=goal, prefer=None, source="webui")
                     yield f"data: {json.dumps(failure)}\n\n"
                     return
-                async for event in stream_events(runtime, goal):
+                async for event in stream_events(runtime, goal, orchestrate=orchestrate):
                     if isinstance(event, dict) and event.get("type") == "result":
                         # Persist to the shared usage ledger so browser runs show up in
                         # the Usage dashboard alongside CLI/MCP runs. Best-effort.

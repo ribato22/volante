@@ -1,4 +1,4 @@
-"""Volante MCP server — expose the orchestration engine to IDE AI agents.
+"""Volante MCP server — let IDE AI agents hand a goal to your own models.
 
 Run as ``volante-mcp`` (console script) or ``python -m volante_mcp`` (both speak MCP over
 stdio). Install the optional dependency with the ``mcp`` extra:

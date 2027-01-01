@@ -15,6 +15,7 @@ from volante.agent import AgenticWorker
 from volante.blackboard import Blackboard
 from volante.breaker import BREAKER, note_failure, note_success
 from volante.cost import CostMeter
+from volante.direct import answer_directly
 from volante.projector import PHASE_MAX_OUTPUT_TOKENS, Projector
 from volante.providers.base import (
     EmptyOutputError,
@@ -1126,6 +1127,7 @@ class Runtime:
         answer = final if isinstance(final, str) else str(final)
         try:
             model = self.registry.get(self.supervisor._model_id)
+            self._before_model_call(model.id)
             resp = await asyncio.wait_for(
                 self.supervisor._provider.complete(
                     CanonicalRequest(
@@ -1192,18 +1194,8 @@ class Runtime:
             capability_notice=self.capability_notice,
         )
 
-    async def aexecute(
-        self,
-        goal: str,
-        on_text: Callable[[str], None] | None = None,
-        on_worker_text: Callable[[str, str], None] | None = None,
-    ) -> RunResult:
-        # on_text streams the SEQUENTIAL phases (planning + synthesis). on_worker_text
-        # streams the text of EVERY task (one-shot & agentic) labelled with task_id, so
-        # PARALLEL worker output can be demultiplexed per task (not mixed together).
-        # Both None = complete in every phase (zero regression).
-        started = time.perf_counter()
-        run_id = uuid.uuid4().hex
+    def _start_run(self) -> None:
+        """Arm the per-run state, whichever path the run takes."""
         raw_cap = os.environ.get("VOLANTE_MAX_SUBSCRIPTION_CALLS", "16")
         # Validate into a local first: a second (illegal, concurrent) caller must not
         # overwrite the in-flight run's cap before the re-entrancy guard rejects it.
@@ -1233,6 +1225,50 @@ class Runtime:
         self._sub_calls = self._initial_subscription_calls
         self._task_errors = {}
         self._routing_decisions = {}
+
+    async def aanswer(self, goal: str, on_text: Callable[[str], None] | None = None) -> RunResult:
+        """Answer in ONE call: the router still picks the model, nothing is planned.
+
+        What the CLI, the MCP server and the Web UI do by default. Use :meth:`aexecute`
+        when the goal needs a tool (run code, read a file, fetch a URL): one call has none.
+        """
+        self._start_run()
+
+        async def verify(goal: str, final: str, run_id: str) -> Any:
+            try:
+                return await self._verify_final(goal, final, run_id)
+            finally:
+                self._cleanup_run_workspace(run_id)
+
+        result = await answer_directly(
+            goal,
+            self.router,
+            self.projector,
+            self._phase_providers,
+            self.registry,
+            self.cost_meter,
+            call_timeout=self.call_timeout,
+            on_text=on_text,
+            verify=verify if self.verify_answer else None,
+            before_call=self._before_model_call,
+        )
+        result.subscription_calls = self._sub_calls
+        result.capability_notice = self.capability_notice
+        return result
+
+    async def aexecute(
+        self,
+        goal: str,
+        on_text: Callable[[str], None] | None = None,
+        on_worker_text: Callable[[str, str], None] | None = None,
+    ) -> RunResult:
+        # on_text streams the SEQUENTIAL phases (planning + synthesis). on_worker_text
+        # streams the text of EVERY task (one-shot & agentic) labelled with task_id, so
+        # PARALLEL worker output can be demultiplexed per task (not mixed together).
+        # Both None = complete in every phase (zero regression).
+        started = time.perf_counter()
+        run_id = uuid.uuid4().hex
+        self._start_run()
         bb = Blackboard(goal, [])
         try:
             try:
