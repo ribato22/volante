@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import sys
 import uuid
 from asyncio import create_subprocess_exec as _spawn  # alias: avoid the substring a hook forbids
 from pathlib import Path
@@ -18,6 +19,11 @@ from volante.tools.sandbox import (
 # `docker kill` talks to a local daemon, so seconds is already generous; the point
 # is that there IS a bound. Module-level so a test can shrink it.
 _KILL_CLIENT_TIMEOUT_S = 5.0
+
+# The image is about 45 MB, downloaded once per computer.
+_PULL_TIMEOUT_S = 600.0
+# Images this process has seen here, so looking one up costs a single docker call.
+_LOCAL_IMAGES: set[str] = set()
 
 
 class DockerSandbox:
@@ -93,20 +99,20 @@ class DockerSandbox:
             "_snippet.py",
         ]
 
-    async def _kill(self, name: str) -> None:
+    async def _docker(self, *args: str, timeout_s: float) -> bool:
+        """Run an auxiliary ``docker`` command; True if it finished in time and worked."""
         try:
-            k = await _spawn(
+            client = await _spawn(
                 "docker",
-                "kill",
-                name,
+                *args,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
         except OSError:
-            return
+            return False
         try:
-            await asyncio.wait_for(k.wait(), timeout=_KILL_CLIENT_TIMEOUT_S)
-        except TimeoutError:
+            return await asyncio.wait_for(client.wait(), timeout=timeout_s) == 0
+        except BaseException as exc:
             # An unresponsive daemon leaves this client sitting there. Waiting on it
             # without a deadline put every termination path -- timeout, output limit,
             # cancellation -- behind a process that may never answer, which is exactly
@@ -114,7 +120,23 @@ class DockerSandbox:
             # auxiliary client and let _terminate go on to kill the `docker run` one,
             # which is the process actually holding this sandbox open.
             with contextlib.suppress(ProcessLookupError, OSError):
-                k.kill()
+                client.kill()
+            if isinstance(exc, TimeoutError):
+                return False
+            raise
+
+    async def _kill(self, name: str) -> None:
+        await self._docker("kill", name, timeout_s=_KILL_CLIENT_TIMEOUT_S)
+
+    async def _ensure_image(self) -> None:
+        """Download a missing image first: the time limit belongs to the code being run."""
+        if self.image in _LOCAL_IMAGES:
+            return
+        if not await self._docker("image", "inspect", self.image, timeout_s=10.0):
+            print(f"volante: downloading {self.image} for the sandbox, once", file=sys.stderr)
+            if not await self._docker("pull", self.image, timeout_s=_PULL_TIMEOUT_S):
+                return  # `docker run` fails next, and says why
+        _LOCAL_IMAGES.add(self.image)
 
     async def _terminate(self, proc: asyncio.subprocess.Process, name: str) -> None:
         # Kill the container by name AND the `docker run` client (proc). If the
@@ -132,6 +154,7 @@ class DockerSandbox:
             pass
 
     async def run(self, code: str) -> ExecResult:
+        await self._ensure_image()
         write_model_code(self.workspace / "_snippet.py", code)
         name = "volante_" + uuid.uuid4().hex[:12]
         proc = await _spawn(

@@ -11,6 +11,12 @@ from volante.tools.docker_sandbox import DockerSandbox
 from volante.tools.sandbox import ExecResult
 
 
+@pytest.fixture(autouse=True)
+def _image_is_local(monkeypatch) -> None:
+    """Most tests here are about running code, not about the first download."""
+    monkeypatch.setattr(ds, "_LOCAL_IMAGES", {"python:3.12-slim"}, raising=False)
+
+
 class _FakeProc:
     def __init__(self, out=b"container-ok\n", err=b"", rc=0) -> None:
         self._out, self._err, self.returncode = out, err, rc
@@ -230,3 +236,84 @@ async def test_cancellation_kills_container(tmp_path: Path, monkeypatch) -> None
     with pytest.raises(asyncio.CancelledError):
         await task
     assert hang.killed is True
+
+
+# --- the first run on a computer downloads the image -------------------------- #
+# About 45 MB, inside a 15 s limit meant for the code. On an ordinary connection the
+# first `--verify` paid for its checks and then reported "Unable to find image".
+
+
+class _SlowProc(_FakeProc):
+    """A client that needs `delay` seconds and then exits with `rc`."""
+
+    def __init__(self, delay: float, rc: int = 0) -> None:
+        super().__init__(rc=rc)
+        self.returncode = None
+        self._delay, self._rc = delay, rc
+
+    async def wait(self):
+        await asyncio.sleep(self._delay)
+        self.returncode = self._rc
+        return self._rc
+
+
+def _docker_client(monkeypatch, **replies) -> list[str]:
+    """Fake `docker`: one reply per subcommand. Returns the subcommands in call order."""
+    monkeypatch.setattr(ds, "_LOCAL_IMAGES", set(), raising=False)
+    seen: list[str] = []
+
+    async def fake_spawn(*args, **kwargs):
+        seen.append(args[1])
+        return replies.get(args[1], _FakeProc)()
+
+    monkeypatch.setattr(ds, "_spawn", fake_spawn)
+    return seen
+
+
+async def test_a_missing_image_is_downloaded_outside_the_time_limit(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    seen = _docker_client(
+        monkeypatch, image=lambda: _FakeProc(rc=1), pull=lambda: _SlowProc(delay=0.3)
+    )
+    sandbox = DockerSandbox(tmp_path, timeout_s=0.1)
+
+    first = await sandbox.run("print('x')")
+    await sandbox.run("print('x')")
+
+    assert seen == ["image", "pull", "run", "run"]  # looked up and downloaded once
+    assert first.timed_out is False
+    assert "container-ok" in first.stdout
+    assert "python:3.12-slim" in capsys.readouterr().err  # it takes a while, so say why
+
+
+async def test_a_failed_download_is_reported_by_docker_run_and_retried(
+    tmp_path: Path, monkeypatch
+) -> None:
+    seen = _docker_client(
+        monkeypatch,
+        image=lambda: _FakeProc(rc=1),
+        pull=lambda: _FakeProc(rc=1),
+        run=lambda: _FakeProc(out=b"", err=b"no such host", rc=125),
+    )
+    sandbox = DockerSandbox(tmp_path)
+
+    assert "no such host" in (await sandbox.run("print('x')")).stderr
+    await sandbox.run("print('x')")
+
+    assert seen == ["image", "pull", "run"] * 2
+
+
+async def test_cancelling_during_the_download_ends_the_client(tmp_path: Path, monkeypatch) -> None:
+    pull = _SlowProc(delay=30.0)
+    seen = _docker_client(monkeypatch, image=lambda: _FakeProc(rc=1), pull=lambda: pull)
+    task = asyncio.create_task(DockerSandbox(tmp_path).run("print('x')"))
+    for _ in range(200):
+        if "pull" in seen:
+            break
+        await asyncio.sleep(0.01)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert pull.killed is True
