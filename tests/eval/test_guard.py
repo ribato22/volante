@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 from eval.guard import Guard
@@ -28,21 +29,26 @@ class _Scripted:
 
     name = "scripted"
 
-    def __init__(self, *errors: Exception, hang: bool = False) -> None:
+    def __init__(self, *errors: Exception, hang: bool = False, stops: tuple[str, ...] = ()) -> None:
         self._errors = list(errors)
         self._hang = hang
+        self._stops = list(stops)
         self.calls = 0
+        self.requests: list[CanonicalRequest] = []
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        raise AssertionError("an unstreamed call is silent until its answer is finished")
+
+    async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
         self.calls += 1
+        self.requests.append(req)
         if self._errors:
             raise self._errors.pop(0)
         if self._hang:
             await asyncio.sleep(60)
-        return CanonicalResponse([TextBlock("ok")], Usage(1000, 1000), "m-20261015", "end_turn", 1)
-
-    async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
-        return await self.complete(req)
+        assert not on_text("ok"), "a true value would stop the answer early"
+        stop = self._stops.pop(0) if self._stops else "end_turn"
+        return CanonicalResponse([TextBlock("ok")], Usage(1000, 1000), "m-20261015", stop, 1)
 
 
 def _guarded(inner: _Scripted, **kwargs):
@@ -128,3 +134,47 @@ async def test_a_call_cut_off_during_an_outage_is_lost() -> None:
         await asyncio.wait_for(provider.complete(_req()), timeout=0.05)
 
     assert guard.lost == ["Overloaded"]
+
+
+async def test_every_call_is_sent_at_one_temperature() -> None:
+    """The engine plans at 0 and works at 0.7, and the other arms asked at 0. A model that
+    takes the value would then be compared with itself at another temperature."""
+    inner = _Scripted()
+    _, provider = _guarded(inner)
+
+    for asked in (0.0, 0.7):
+        await provider.complete(replace(_req(), temperature=asked))
+
+    assert [req.temperature for req in inner.requests] == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("stop", ["network_error", "unknown"])
+async def test_an_answer_that_the_connection_cut_short_is_asked_for_again(stop: str) -> None:
+    """`network_error` is how Z.ai ends one; `unknown` is a stream that ended without a reason."""
+    inner = _Scripted(stops=(stop,))
+    guard, provider = _guarded(inner)
+
+    resp = await provider.complete(_req())
+
+    assert resp.stop_reason == "end_turn"
+    assert guard.lost == []
+    assert guard.spent_usd == pytest.approx(2 * CALL_USD), "the broken answer was billed too"
+
+
+async def test_an_answer_that_is_cut_short_every_time_is_lost() -> None:
+    guard, provider = _guarded(_Scripted(stops=("network_error",) * 3))
+
+    with pytest.raises(ProviderError, match="network_error"):
+        await provider.complete(_req())
+
+    assert len(guard.lost) == 1
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "sensitive", "refusal"])
+async def test_an_answer_that_the_model_ended_is_kept(stop: str) -> None:
+    inner = _Scripted(stops=(stop,))
+    guard, provider = _guarded(inner)
+
+    assert (await provider.complete(_req())).stop_reason == stop
+    assert inner.calls == 1
+    assert guard.lost == []

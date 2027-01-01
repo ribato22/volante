@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format is based on
 - **The evaluation waits out an outage instead of scoring it.** It can also stop at a cost
   (`--max-cost-usd`), and it saves every answer as soon as it is paid for. What it could not
   measure is listed.
+- **Every call of the evaluation asks for temperature 1**, so its arms differ in structure alone.
+  Orchestration used to run at 0 and 0.7, the other arms at 0.
 - **An equal score in the evaluation is a tie.** It counted as a win for the cheaper arm, so a table
   of equal scores ended in `VERDICT: BASELINE`. That line is gone. The report gives the mean of each
   arm and the interval of the difference.

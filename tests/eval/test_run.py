@@ -444,8 +444,42 @@ def test_a_suite_split_over_two_runs_reads_as_one(capsys, tmp_path) -> None:
     asyncio.run(run.main(["--report", *map(str, halves)]))
 
     assert capsys.readouterr().out == expected
-    with pytest.raises(SystemExit, match="each goal once"):
+    with pytest.raises(SystemExit, match="each run once"):
         asyncio.run(run.main(["--report", str(whole), str(halves[0])]))
+
+
+def test_repeats_that_ran_apart_read_as_one_run(capsys, tmp_path) -> None:
+    """One round over every goal at a time: a budget that runs out then costs repeats, not
+    goals."""
+    whole = json.loads((ARTIFACTS / "results-wide-fair.json").read_text(encoding="utf-8"))
+    first = whole["result"]["per_goal"][0]
+    first["series"]["baseline"] = [1.0, 0.0, 0.5]
+    first["scores"]["baseline"]["composite"] = first["arms"]["baseline"]["composite"] = 0.5
+    for goal in whole["result"]["per_goal"]:
+        for arm in goal["arms"].values():
+            arm |= {"errors": 0, "error_sample": None}
+    first["arms"]["orchestration"] |= {"errors": 2, "error_sample": "no plan"}
+    files = [tmp_path / "whole.json"]
+    files[0].write_text(json.dumps(whole), encoding="utf-8")
+    for n in range(3):
+        artifact = json.loads(files[0].read_text(encoding="utf-8"))
+        for goal in artifact["result"]["per_goal"]:
+            for name, arm in goal["arms"].items():
+                goal["series"][name] = [score := goal["series"][name][n]]
+                goal["scores"][name]["composite"] = arm["composite"] = score
+                arm["cost"] /= 3
+                arm["ms"] += n
+                if arm["errors"]:  # in two of the three rounds
+                    arm |= {"errors": 1, "error_sample": "no plan"} if n else {"errors": 0}
+        files.append(tmp_path / f"round-{n}.json")
+        files[-1].write_text(json.dumps(artifact), encoding="utf-8")
+
+    asyncio.run(run.main(["--report", str(files[0])]))
+    expected = capsys.readouterr().out
+    asyncio.run(run.main(["--report", *map(str, files[1:])]))
+
+    assert capsys.readouterr().out == expected
+    assert "gave no answer in 2 run(s)" in expected
 
 
 @pytest.fixture
@@ -534,13 +568,25 @@ def test_the_bill_covers_every_file_and_names_what_it_misses(paid, tmp_path, cap
     assert "3 call(s) cut off by the engine's time limit" in printed
 
 
-def test_a_connection_that_stays_silent_is_a_lost_call(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize(
+    "slot",
+    [
+        {"ANTHROPIC_API_KEY": "test-key", "ANTHROPIC_BASE_URL": "{url}"},
+        {
+            "OPENAI_COMPAT_BASE_URL": "{url}",
+            "OPENAI_COMPAT_MODEL": "m",
+            "OPENAI_COMPAT_KEY": "test-key",
+            "OPENAI_COMPAT_TOOLS": "true",
+        },
+    ],
+    ids=["claude", "openai-compatible"],
+)
+def test_a_connection_that_stays_silent_is_a_lost_call(slot, monkeypatch, tmp_path) -> None:
     """Both limits were 120 s. In a worker's call the engine's came first, so an outage that
     sends no error was scored 0.0, and only for orchestration."""
     engine_limit = inspect.signature(Runtime).parameters["call_timeout"].default
     assert getattr(run, "SILENCE_TIMEOUT_S", engine_limit) < engine_limit
     _clear_provider_env(monkeypatch)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
     monkeypatch.setattr(run, "require_posix", harness.require_posix)
     monkeypatch.setattr(run, "SILENCE_TIMEOUT_S", 0.2)
@@ -548,7 +594,9 @@ def test_a_connection_that_stays_silent_is_a_lost_call(monkeypatch, tmp_path) ->
     out = tmp_path / "r.json"
 
     with socket.create_server(("127.0.0.1", 0)) as silent:
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{silent.getsockname()[1]}")
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        for name, value in slot.items():
+            monkeypatch.setenv(name, value.format(url=url))
         args = ["--goal", "roman", "--k", "1", "--json", str(out)]
         asyncio.run(asyncio.wait_for(run.main(args), timeout=20))
 
@@ -566,7 +614,36 @@ def test_main_never_overwrites_a_paid_run(paid, tmp_path) -> None:
     assert paid._index == 0
 
 
+def test_main_refuses_a_fan_out_that_would_wait_forever(paid) -> None:
+    with pytest.raises(SystemExit, match="--fan-out must be at least 1"):
+        asyncio.run(run.main(["--fan-out", "0"]))
+    assert paid._index == 0
+
+
 def test_main_refuses_a_goal_the_suite_does_not_have(paid) -> None:
     with pytest.raises(SystemExit, match="no goal 'rmoan' in suite 'eval'"):
         asyncio.run(run.main(["--goal", "rmoan"]))
     assert paid._index == 0
+
+
+def test_main_can_keep_the_engine_within_the_parallel_calls_an_account_allows(
+    paid, monkeypatch, tmp_path
+) -> None:
+    used = []
+
+    class _Runtime:
+        fan_out = 3
+
+        async def aexecute(self, goal: str) -> RunResult:
+            used.append(self.fan_out)
+            return RunResult("success", "done", {}, None, cost_usd=0.5)
+
+    monkeypatch.setattr(run, "make_runtime_factory", lambda *args, **kwargs: _Runtime)
+    saved = []
+    for n, flag in enumerate(([], ["--fan-out", "1"])):
+        out = tmp_path / f"{n}.json"
+        asyncio.run(run.main(["--goal", "roman", "--k", "1", "--json", str(out), *flag]))
+        saved.append(json.loads(out.read_text(encoding="utf-8"))["fan_out"])
+
+    assert used == [3, 1]
+    assert saved == [None, 1]

@@ -11,14 +11,24 @@ from __future__ import annotations
 
 import asyncio
 import math
+from dataclasses import replace
 
 from volante.cost import CostMeter
-from volante.providers.base import LLMProvider, OnText, ProviderError, call_provider
+from volante.providers.base import LLMProvider, OnText, ProviderError
 from volante.registry import Registry
 from volante.types import CanonicalRequest, CanonicalResponse
 
 # Limits are per minute, so the waits together outlast one.
 RETRY_WAITS_S: tuple[float, ...] = (2.0, 8.0, 30.0, 60.0, 60.0)
+
+# The engine plans at 0 and works at 0.7, and the other two arms ask at 0. One value for every
+# call leaves the structure as the difference between the arms. 1 is what providers default to,
+# and the only value that some models take.
+TEMPERATURE = 1.0
+
+# An answer that the connection ended, not the model: how Z.ai says so, and a stream that
+# ended without a reason.
+_CUT_SHORT = frozenset({"network_error", "unknown"})
 
 
 class Guard:
@@ -62,19 +72,22 @@ class _Guarded:
         self._guard = guard
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
-        return await self._call(req, None)
+        # Streamed although nobody reads the deltas: an unstreamed answer is silent until it is
+        # finished, so a long one cannot be told from a dead connection.
+        return await self.stream(req, lambda _delta: None)
 
     async def stream(self, req: CanonicalRequest, on_text: OnText) -> CanonicalResponse:
-        return await self._call(req, on_text)
-
-    async def _call(self, req: CanonicalRequest, on_text: OnText | None) -> CanonicalResponse:
         guard = self._guard
+        req = replace(req, temperature=TEMPERATURE)
         waits = iter(RETRY_WAITS_S)
         failure: str | None = None
         while True:
             guard._refuse_if_stopped()
             try:
-                resp = await call_provider(self._inner, req, on_text)
+                resp = await self._inner.stream(req, on_text)
+                guard._meter.add(self._model_id, resp.usage, cost_usd=resp.cost_usd)
+                if resp.stop_reason in _CUT_SHORT:
+                    raise ProviderError(f"answer cut short: {resp.stop_reason}", retryable=True)
             except asyncio.CancelledError:
                 guard.cut_off += 1
                 raise
@@ -91,6 +104,5 @@ class _Guarded:
                 continue
             if failure is not None:
                 guard.lost.remove(failure)
-            guard._meter.add(self._model_id, resp.usage, cost_usd=resp.cost_usd)
             guard.reported_models.add(resp.model)
             return resp

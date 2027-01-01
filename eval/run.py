@@ -33,12 +33,14 @@ from volante.bootstrap import (
     make_runtime_factory,
 )
 from volante.providers.anthropic import AnthropicProvider
+from volante.providers.openai_compat import OpenAICompatProvider
+from volante.runtime import Runtime
 
-# How long Claude's connection may be silent. It has to end before the 120 s that the engine
-# gives a worker's call: at the same time the engine's limit comes first, and an outage that
-# sends no error is scored as a failure of orchestration. Much less would end healthy calls,
-# because the API holds a tool's argument back until all of it is written.
-SILENCE_TIMEOUT_S = 110.0
+# How long a connection may be silent. It has to end before the time that the engine gives a
+# call: otherwise the engine's limit comes first, and an outage that sends no error is scored
+# as a failure of orchestration. Much less would end healthy calls, because an API can hold a
+# tool's argument back until all of it is written.
+SILENCE_TIMEOUT_S = 300.0
 
 
 def _pooled_delta(per_goal: list[dict], key: str) -> str | None:
@@ -206,12 +208,37 @@ def format_report(result: dict) -> str:
     return "\n".join(lines)
 
 
+def _merge(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The repeats of one goal that ran apart, as one entry with what the report reads."""
+    if len(runs) == 1:
+        return runs[0]
+    series = {arm: [s for run in runs for s in run["series"][arm]] for arm in runs[0]["series"]}
+    arms = {}
+    for arm, scores in series.items():
+        parts = [run["arms"][arm] for run in runs]
+        samples = [part["error_sample"] for part in parts if part.get("error_sample")]
+        arms[arm] = {
+            "composite": sum(scores) / len(scores),
+            "cost": sum(part["cost"] for part in parts),
+            "estimated": any(part["estimated"] for part in parts),
+            "measured": any(part["measured"] for part in parts),
+            "errors": sum(part.get("errors", 0) for part in parts),
+            "error_sample": samples[0] if samples else None,
+        }
+    return {"id": runs[0]["id"], "arms": arms, "scores": arms, "series": series}
+
+
 def _report(artifacts: list[dict[str, Any]]) -> str:
-    """Several artifacts as one table, because one suite can be split over processes."""
-    per_goal = [goal for a in artifacts for goal in a["result"]["per_goal"]]
-    models = {a["planner_model_id"] for a in artifacts}
-    if len(models) > 1 or len({goal["id"] for goal in per_goal}) < len(per_goal):
-        raise SystemExit("--report needs artifacts of one model, with each goal once")
+    """Several artifacts as one table: processes can share a suite, and rounds its repeats."""
+    if len({a["planner_model_id"] for a in artifacts}) > 1:
+        raise SystemExit("--report needs artifacts of one model")
+    runs: dict[str, list[dict[str, Any]]] = {}
+    for goal in (goal for a in artifacts for goal in a["result"]["per_goal"]):
+        same = runs.setdefault(goal["id"], [])
+        if goal in same or (same and not ("series" in goal and "series" in same[0])):
+            raise SystemExit("--report needs each run once, and repeats need their series")
+        same.append(goal)
+    per_goal = [_merge(same) for same in runs.values()]
     for goal in per_goal:
         goal["winner"] = compare_arms(goal["arms"])["winner"]  # old files gave a tie to the cheaper
     void = [v for a in artifacts for v in a["result"]["aggregate"].get("void", [])]
@@ -278,6 +305,15 @@ async def main(argv: list[str] | None = None) -> None:
         ),
     )
     parser.add_argument(
+        "--fan-out",
+        type=int,
+        metavar="N",
+        help=(
+            "workers that the engine runs at a time (default: the engine's own). Lower it when "
+            "the account allows fewer parallel calls: orchestration then only takes longer"
+        ),
+    )
+    parser.add_argument(
         "--suite",
         choices=("eval", "depth", "repo", "wide"),
         default="eval",
@@ -309,6 +345,8 @@ async def main(argv: list[str] | None = None) -> None:
         return
     if args.k < 1:
         raise SystemExit("--k must be at least 1")
+    if args.fan_out is not None and args.fan_out < 1:
+        raise SystemExit("--fan-out must be at least 1")
     if args.suite == "depth":
         from eval.tasks_depth import DEPTH_SUITE
 
@@ -353,11 +391,18 @@ async def main(argv: list[str] | None = None) -> None:
 
     registry, providers, model_id = build_providers_from_env()
     for provider in providers.values():
-        if isinstance(provider, AnthropicProvider):
+        if isinstance(provider, AnthropicProvider | OpenAICompatProvider):
             provider._client = provider._client.with_options(timeout=SILENCE_TIMEOUT_S)
     guard = Guard(registry, max_usd=args.max_cost_usd)
     providers = guard.wrap(providers)
-    make_runtime = make_runtime_factory(registry, providers, model_id, synthesis=args.synthesis)
+    factory = make_runtime_factory(registry, providers, model_id, synthesis=args.synthesis)
+
+    def make_runtime() -> Runtime:
+        runtime = factory()
+        if args.fan_out is not None:
+            runtime.fan_out = args.fan_out
+        return runtime
+
     per_goal: list[dict[str, Any]] = []
     void: list[dict[str, Any]] = []
     for task in suite:
@@ -387,6 +432,7 @@ async def main(argv: list[str] | None = None) -> None:
             "spent_usd": guard.spent_usd,
             "calls_cut_off": guard.cut_off,
             "k": args.k,
+            "fan_out": args.fan_out,  # None: the engine's own
             # Recorded because they change what the number MEANS: a score is only
             # comparable to another score from the same goals and the same synthesis.
             "suite_name": args.suite,
