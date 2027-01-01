@@ -656,6 +656,21 @@ WHAT I NEED
 We are adding `PATCH` to the toolkit. Our docs list the methods as GET, POST, PATCH,
 DELETE and the code should read the same way, so it goes between POST and DELETE
 wherever methods are listed in order.
+
+It has to be a first-class method everywhere the three we already have are:
+
+* it carries a body, like POST, and it is not idempotent: sending it twice is not the
+  same as sending it once;
+* it will not leave home without `Accept`, `Content-Type` and `If-Match`, reported in
+  that order when they are missing;
+* when a PATCH worked the service answers 204, so that is the code we expect from it
+  and 200 is not;
+* it is served on a single item only: `/items/{id}` goes to the handler `patch_item`,
+  and a PATCH on the collection is refused the usual way;
+* the request log calls it `update`;
+* and the client sends it exactly once, so a PATCH that failed is never sent again.
+
+Everything the toolkit already does must keep working exactly as it does now.
 """
 
 # The answer format has to be STATED. Without it every prompt-only arm emitted

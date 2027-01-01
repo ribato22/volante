@@ -30,6 +30,28 @@ def test_the_golden_answer_scores_exactly_one() -> None:
 
 
 @pytest.mark.parametrize(
+    "rule",
+    [
+        "a body",
+        "not idempotent",
+        "`Accept`, `Content-Type` and `If-Match`",
+        "204",
+        "`/items/{id}`",
+        "`patch_item`",
+        "`update`",
+        "exactly once",
+    ],
+)
+def test_the_request_states_every_rule_the_hidden_tests_check(rule: str) -> None:
+    """It used to say only "add PATCH", and the rules lived in the tests alone.
+
+    Every arm, and a model far stronger than the one the goal was built for, stopped
+    between 0.44 and 0.60. That was the goal's ceiling, not theirs.
+    """
+    assert rule in HTTPKIT_TASK.goal.split("WHAT I NEED")[1]
+
+
+@pytest.mark.parametrize(
     "answer",
     [
         pytest.param("", id="empty"),
