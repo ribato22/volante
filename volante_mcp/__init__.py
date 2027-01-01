@@ -20,11 +20,13 @@ def main() -> None:
     """
     import os
 
+    from volante.cli import _windows_defaults
     from volante.observability import configure_logging
 
-    # An IDE starts this inside the open project, and Windows looks for docker.exe there
-    # before PATH unless this is set (see volante.cli). Other systems ignore it.
-    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+    # An IDE starts this inside the open project, where Windows would look for docker.exe
+    # before PATH, and MCP clients read stderr as UTF-8.
+    if os.name == "nt":
+        _windows_defaults()
     # Honor VOLANTE_LOG so IDE users can raise diagnostics into the MCP "Output" pane
     # (stderr) without editing code; silent by default.
     configure_logging()

@@ -920,6 +920,34 @@ def test_piped_output_is_utf8_on_windows() -> None:
     assert "a \u2192 b" in done.stdout.decode("utf-8")
 
 
+_MCP_SERVER_THAT_LOGS_AN_ARROW = """
+import sys
+import volante_mcp
+
+class Server:
+    def run(self):
+        print("a \u2192 b", file=sys.stderr)
+
+volante_mcp.build_server = Server
+volante_mcp.main()
+"""
+
+
+def test_mcp_server_log_is_utf8_on_windows() -> None:
+    """The MCP specification says stderr is UTF-8, and the quota warning holds a dash."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+
+    done = subprocess.run(
+        [sys.executable, "-c", _MCP_SERVER_THAT_LOGS_AN_ARROW],
+        capture_output=True,
+        env=env,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert "a \u2192 b" in done.stderr.decode("utf-8")
+
+
 @pytest.mark.skipif(os.name != "nt", reason="only Windows looks in the current folder")
 @pytest.mark.parametrize("surface", ["cli", "mcp"])
 def test_a_program_in_the_current_folder_is_not_run(tmp_path: Path, monkeypatch, surface) -> None:
