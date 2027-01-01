@@ -221,7 +221,8 @@ def _is_running(pid: int) -> bool:
         with open(f"/proc/{pid}/stat", encoding="ascii") as fh:
             state = fh.read().rpartition(")")[2].split()[0]
     except OSError:
-        return True
+        # With a /proc, a missing entry means it was reaped since os.kill above.
+        return not os.path.exists("/proc/self/stat")
     return state not in {"Z", "X", "x"}  # zombie/dead states
 
 
