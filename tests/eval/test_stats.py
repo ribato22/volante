@@ -163,8 +163,10 @@ def test_the_report_states_a_real_difference_plainly() -> None:
         _fake_result_across_goals([0.40, 0.70, 0.45, 0.65], [0.50, 0.80, 0.55, 0.75])
     )
 
-    assert "excludes zero" in report
-    assert "INCLUDES zero" not in report
+    orchestration, agentic = report.split("agentic - baseline")
+    assert "excludes zero" in orchestration
+    assert "INCLUDES zero" not in orchestration
+    assert "INCLUDES zero" in agentic  # in the fake, that arm equals the baseline
 
 
 def test_a_report_without_the_paired_series_omits_the_claim_entirely() -> None:

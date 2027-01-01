@@ -15,9 +15,13 @@ Contoh::
 from __future__ import annotations
 
 import asyncio
+import json
+import math
 from pathlib import Path
+from typing import Any
 
-from eval.harness import EVAL_K, require_posix, run_suite
+from eval.guard import Guard
+from eval.harness import EVAL_K, aggregate, require_posix, run_suite
 from eval.tasks import EVAL_SUITE
 
 from volante import __version__
@@ -107,12 +111,12 @@ def format_report(result: dict) -> str:
     per_goal = result["per_goal"]
     agg = result["aggregate"]
 
-    header = f"{'GOAL':<14}{'WINNER':<15}{'BASE':>7}{'ORCH':>7}{'AGEN':>7}"
+    header = f"{'GOAL':<19}{'WINNER':<15}{'BASE':>7}{'ORCH':>7}{'AGEN':>7}"
     lines: list[str] = [header, "-" * len(header)]
     for g in per_goal:
         s = g["scores"]
         lines.append(
-            f"{g['id']:<14}{g['winner']:<15}"
+            f"{g['id']:<19}{g['winner']:<15}"
             f"{s['baseline']['composite']:>7.2f}"
             f"{s['orchestration']['composite']:>7.2f}"
             f"{s['agentic']['composite']:>7.2f}"
@@ -135,15 +139,30 @@ def format_report(result: dict) -> str:
     # The verdict counts goals; it says nothing about whether any single difference is
     # real. Three numbers published from this harness had to be corrected downward
     # because a point estimate read as a finding, so the interval now travels with it.
-    pooled = _pooled_delta(per_goal, "orchestration_vs_baseline")
-    if pooled is not None:
-        lines.append("")
-        lines.append("orchestration - baseline, paired over every run:")
-        lines.append(f"  {pooled}")
+    for arm in ("orchestration", "agentic"):
+        pooled = _pooled_delta(per_goal, f"{arm}_vs_baseline")
+        if pooled is not None:
+            lines.append("")
+            lines.append(f"{arm} - baseline, paired over every run:")
+            lines.append(f"  {pooled}")
     if agg["any_estimated"]:
         lines.append(
             "WARNING: some costs are estimated (a provider returned no usage); "
             "treat the cost comparison with caution."
+        )
+    void = agg.get("void", [])
+    if void:
+        goals = ", ".join(sorted({v["goal"] for v in void}))
+        lines.append(
+            f"NOT MEASURED: {len(void)} comparison(s), on [{goals}]. "
+            f"First reason: {void[0]['reason']}"
+        )
+    unanswered = [g["arms"]["orchestration"] for g in per_goal]
+    unanswered = [arm for arm in unanswered if arm.get("errors")]
+    if unanswered:
+        lines.append(
+            f"NOTE: orchestration gave no answer in {sum(a['errors'] for a in unanswered)} "
+            f"run(s), scored 0.0. First reason: {unanswered[0]['error_sample']}"
         )
     agentic_errors = agg.get("agentic_errors", 0)
     if agentic_errors:
@@ -164,6 +183,17 @@ def format_report(result: dict) -> str:
     return "\n".join(lines)
 
 
+def _merge(paths: list[str]) -> dict[str, Any]:
+    """Several artifacts as one result, because one suite can be split over processes."""
+    artifacts = [json.loads(Path(path).read_text(encoding="utf-8")) for path in paths]
+    per_goal = [goal for a in artifacts for goal in a["result"]["per_goal"]]
+    models = {a["planner_model_id"] for a in artifacts}
+    if len(models) > 1 or len({goal["id"] for goal in per_goal}) < len(per_goal):
+        raise SystemExit("--report needs artifacts of one model, with each goal once")
+    void = [v for a in artifacts for v in a["result"]["aggregate"].get("void", [])]
+    return {"per_goal": per_goal, "aggregate": aggregate(per_goal, void)}
+
+
 async def main(argv: list[str] | None = None) -> None:
     import argparse
 
@@ -178,7 +208,30 @@ async def main(argv: list[str] | None = None) -> None:
         help=(
             "also write the complete result as JSON — a self-describing artifact "
             "(models, k, per-goal scores, costs) so a published number can be traced "
-            "back to the run that produced it"
+            "back to the run that produced it. Every arm's full output goes to the same "
+            "name with .runs.jsonl as it arrives. Neither file is ever overwritten"
+        ),
+    )
+    parser.add_argument(
+        "--report",
+        nargs="+",
+        metavar="FILE",
+        help="print the table for the goals in these artifacts and stop: no model is called",
+    )
+    parser.add_argument(
+        "--goal",
+        action="append",
+        metavar="ID",
+        help="run only this goal of the suite; repeat it for more than one",
+    )
+    parser.add_argument(
+        "--max-cost-usd",
+        type=float,
+        default=math.inf,
+        metavar="USD",
+        help=(
+            "send no further call once this much is spent. Calls already under way finish, "
+            "so the bill can end slightly above it; what was not measured is listed"
         ),
     )
     parser.add_argument(
@@ -217,6 +270,9 @@ async def main(argv: list[str] | None = None) -> None:
         ),
     )
     args = parser.parse_args(argv)
+    if args.report:
+        print(format_report(_merge(args.report)))
+        return
     if args.k < 1:
         raise SystemExit("--k must be at least 1")
     if args.suite == "depth":
@@ -233,6 +289,23 @@ async def main(argv: list[str] | None = None) -> None:
         suite = WIDE_SUITE
     else:
         suite = EVAL_SUITE
+    for goal_id in args.goal or ():
+        if goal_id not in {t.id for t in suite}:
+            raise SystemExit(f"no goal {goal_id!r} in suite {args.suite!r}")
+    if args.goal:
+        suite = [t for t in suite if t.id in args.goal]
+
+    artifact_path = Path(args.json).expanduser() if args.json else None
+    runs_path = artifact_path.with_suffix(".runs.jsonl") if artifact_path else None
+    for path in (artifact_path, runs_path):
+        if path is not None and path.exists():
+            raise SystemExit(f"{path} already exists, and a paid run is not overwritten")
+
+    def record(row: dict[str, Any]) -> None:
+        if runs_path is not None:
+            runs_path.parent.mkdir(parents=True, exist_ok=True)
+            with runs_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, default=str) + "\n")
 
     require_posix()
     # The agentic arm executes model-written code, so the suite cannot run without a
@@ -245,11 +318,21 @@ async def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"eval needs a code-execution sandbox: {reason}")
 
     registry, providers, model_id = build_providers_from_env()
+    guard = Guard(registry, max_usd=args.max_cost_usd)
+    providers = guard.wrap(providers)
     make_runtime = make_runtime_factory(registry, providers, model_id, synthesis=args.synthesis)
-    result = await run_suite(suite, make_runtime, providers[model_id], model_id, registry, k=args.k)
+    result = await run_suite(
+        suite,
+        make_runtime,
+        providers[model_id],
+        model_id,
+        registry,
+        k=args.k,
+        guard=guard,
+        record=record,
+    )
     print(format_report(result))
-    if args.json:
-        import json
+    if artifact_path is not None:
         from datetime import UTC, datetime
 
         artifact = {
@@ -257,6 +340,14 @@ async def main(argv: list[str] | None = None) -> None:
             "volante_version": __version__,
             "planner_model_id": model_id,
             "inventory": sorted(m.id for m in registry.all()),
+            "reported_models": sorted(guard.reported_models),
+            "prices_per_1k_usd": {
+                m.id: [m.cost_per_1k_in, m.cost_per_1k_out] for m in registry.all()
+            },
+            # Everything paid, void comparisons included. A call the engine's own time limit
+            # cut off is billed too, but sent no usage back, so it is only counted.
+            "spent_usd": guard.spent_usd,
+            "calls_cut_off": guard.cut_off,
             "k": args.k,
             # Recorded because they change what the number MEANS: a score is only
             # comparable to another score from the same goals and the same synthesis.
@@ -265,10 +356,11 @@ async def main(argv: list[str] | None = None) -> None:
             "suite": [t.id for t in suite],
             "result": result,
         }
-        path = Path(args.json).expanduser()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"\nwrote {path}")
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_text(
+            json.dumps(artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(f"\nwrote {artifact_path} and {runs_path}")
 
 
 if __name__ == "__main__":

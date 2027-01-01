@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import pytest
-from eval.harness import run_suite
+from eval.guard import Guard
+from eval.harness import run_agentic_single, run_orchestration, run_suite
 from eval.tasks import EVAL_SUITE
 
+from eval import guard as guard_module
+from volante.breaker import BREAKER
+from volante.providers.base import ProviderError
 from volante.providers.fake import FakeProvider
 from volante.registry import Registry
 from volante.types import (
@@ -213,3 +217,109 @@ async def test_run_suite_any_estimated_flag():
         EVAL_SUITE[:2], make_runtime, provider, "strong-model", _registry(), k=1
     )
     assert result["aggregate"]["any_estimated"] is True
+
+
+class _DownFor(FakeProvider):
+    """Answers like FakeProvider, except that one call of the baseline arm always fails."""
+
+    def __init__(self, goal_word: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._goal_word = goal_word
+
+    async def complete(self, req):
+        if req.run_id == "baseline" and self._goal_word in req.messages[0].content[0].text:
+            raise ProviderError("Overloaded", retryable=True, status=529)
+        return await super().complete(req)
+
+
+async def test_an_outage_is_reported_and_never_scored(monkeypatch):
+    """It used to end the suite with a traceback and throw away every goal already paid for."""
+    monkeypatch.setattr(guard_module, "RETRY_WAITS_S", ())
+    make_runtime, _ = _factory(lambda goal: STRONG)
+    guard = Guard(_registry())
+    provider = _DownFor("roman", responses=[_text_resp(WEAK), *_agentic(_A_WEAK_CODE)])
+
+    result = await run_suite(
+        EVAL_SUITE[:2],
+        make_runtime,
+        guard.wrap({"strong-model": provider})["strong-model"],
+        "strong-model",
+        _registry(),
+        k=1,
+        guard=guard,
+    )
+
+    assert [g["id"] for g in result["per_goal"]] == ["slugify"]
+    assert result["aggregate"]["void"] == [{"goal": "roman", "run": 0, "reason": "Overloaded"}]
+
+
+async def test_every_paid_answer_is_handed_over_as_it_arrives():
+    make_runtime, _ = _factory(lambda goal: STRONG)
+    provider = FakeProvider(responses=[_text_resp("an answer"), *_agentic(_A_MID_CODE)])
+    rows: list[dict] = []
+
+    result = await run_suite(
+        EVAL_SUITE[:1],
+        make_runtime,
+        provider,
+        "strong-model",
+        _registry(),
+        k=1,
+        record=rows.append,
+    )
+
+    assert [(r["goal"], r["run"], r["arm"], r["void"]) for r in rows] == [
+        ("slugify", 0, "baseline", False),
+        ("slugify", 0, "orchestration", False),
+        ("slugify", 0, "agentic", False),
+    ]
+    assert rows[0]["result"]["output"] == "an answer"
+    assert rows[1]["result"]["final"] == STRONG
+    assert "return 1" in rows[2]["result"]["solution_code"]
+    assert rows[2]["score"]["composite"] == pytest.approx(0.30)
+    arms = result["per_goal"][0]["arms"]
+    assert arms["baseline"]["tokens"] == {"in": 10, "out": 20}
+    assert arms["orchestration"]["tokens"] == {"in": 50, "out": 80}
+    assert arms["agentic"]["tokens"] == {"in": 20, "out": 40}
+
+
+async def test_a_failed_orchestration_says_why():
+    class _Failing(_StubRuntime):
+        async def aexecute(self, goal: str) -> RunResult:
+            run = await super().aexecute(goal)
+            run.status, run.final, run.error_message = "failed", None, "planner gave up"
+            return run
+
+    provider = FakeProvider(responses=[_text_resp(WEAK), *_agentic(_A_WEAK_CODE)])
+
+    result = await run_suite(
+        EVAL_SUITE[:1], lambda: _Failing(lambda g: ""), provider, "strong-model", _registry(), k=1
+    )
+
+    arm = result["per_goal"][0]["arms"]["orchestration"]
+    assert (arm["errors"], arm["error_sample"]) == (1, "planner gave up")
+
+
+async def test_no_arm_inherits_an_open_circuit_from_the_one_before():
+    """The breaker lives as long as the process, and a CLI run is one process. Here two
+    timeouts in one goal would get the next goal refused and scored 0.0."""
+
+    def trip() -> None:
+        for _ in range(5):
+            BREAKER.record_failure("strong-model", kind="timeout")
+
+    seen: list[bool] = []
+
+    class _Looks(_StubRuntime):
+        async def aexecute(self, goal: str) -> RunResult:
+            seen.append(BREAKER.is_open("strong-model"))
+            return await super().aexecute(goal)
+
+    trip()
+    await run_orchestration("g", _Looks(lambda goal: STRONG))
+    trip()
+    provider = FakeProvider(responses=_agentic(_A_MID_CODE))
+    res = await run_agentic_single("g", provider, "strong-model", _registry())
+
+    assert seen == [False]
+    assert res.error is None

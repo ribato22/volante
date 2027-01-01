@@ -11,13 +11,14 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from eval.stats import PairedDelta, paired_delta
 
 from volante.agent import AgenticWorker
+from volante.breaker import BREAKER
 from volante.cost import CostMeter
 from volante.providers.base import ProviderError
 from volante.tools.run_python import RunPythonTool
@@ -30,8 +31,9 @@ from volante.types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
+    from eval.guard import Guard
     from eval.tasks import EvalTask, RepoSpec
 
     from volante.providers.base import LLMProvider
@@ -600,6 +602,7 @@ def score_task(output: str, reference_test: str, repo: RepoSpec | None = None) -
 
 async def run_orchestration(goal: str, runtime: Runtime) -> RunResult:
     """Jalankan engine orkestrasi penuh untuk sebuah goal (via aexecute publik)."""
+    BREAKER.reset()  # it lives as long as the process, and a real run is one process
     return await runtime.aexecute(goal)
 
 
@@ -758,6 +761,7 @@ async def run_agentic_single(
     it in place. Without that this arm was structurally unable to attempt such a goal:
     it was ordered to write `solution.py`, and only `solution.py` was ever read back,
     so any cross-arm number would have recorded a harness limit as a capability gap."""
+    BREAKER.reset()  # as in run_orchestration
     meter = CostMeter()
     # 16 was tried and measured worse than 8 (failures 35% -> 53%); the engine default
     # is the honest choice here, so the arm reports what a user would actually get.
@@ -972,6 +976,14 @@ def _delta_dict(d: PairedDelta) -> dict[str, Any]:
     }
 
 
+def _tokens(runs: Sequence[Any]) -> dict[str, int]:
+    usages = [usage for run in runs for usage in run.usage_total.values()]
+    return {
+        "in": sum(u.prompt_tokens for u in usages),
+        "out": sum(u.completion_tokens for u in usages),
+    }
+
+
 async def run_suite(
     suite: list[EvalTask],
     make_runtime: Callable[[], Runtime],
@@ -979,6 +991,9 @@ async def run_suite(
     model_id: str,
     registry: Registry,
     k: int = EVAL_K,
+    *,
+    guard: Guard | None = None,
+    record: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """3-arm: baseline / orchestration / agentic-single (k×/goal), agregat verdict.
 
@@ -991,8 +1006,14 @@ async def run_suite(
          "aggregate": {"wins": {..}, "ties", "cost_total": {..},
                        "any_estimated", "verdict"}}
 
-    Verdict overall = mayoritas goal; seri -> "tie"."""
+    Verdict overall = mayoritas goal; seri -> "tie".
+
+    ``guard`` is the one the providers are wrapped in. An iteration in which it lost a call
+    is listed under ``aggregate.void`` and not scored: an outage says nothing about an arm.
+    ``record`` receives every arm's full output as soon as it is graded, void or not,
+    because it has been paid for."""
     per_goal: list[dict[str, Any]] = []
+    void: list[dict[str, Any]] = []
     for t in suite:
         b_scores: list[dict[str, float]] = []
         o_scores: list[dict[str, float]] = []
@@ -1001,18 +1022,55 @@ async def run_suite(
         b_runs: list[BaselineResult] = []
         o_runs: list[RunResult] = []
         a_runs: list[AgenticArmResult] = []
-        for _ in range(k):
-            b_run = await run_baseline(t.goal, baseline_provider, model_id, registry)
-            o_run = await run_orchestration(t.goal, make_runtime())
-            a_run = await run_agentic_single(t.goal, baseline_provider, model_id, registry, t.repo)
+        for i in range(k):
+            lost = guard.lost if guard is not None else []
+            lost.clear()
+            try:
+                b_run = await run_baseline(t.goal, baseline_provider, model_id, registry)
+                o_run = await run_orchestration(t.goal, make_runtime())
+                a_run = await run_agentic_single(
+                    t.goal, baseline_provider, model_id, registry, t.repo
+                )
+            except ProviderError:
+                if not lost:
+                    raise
+                void.append({"goal": t.id, "run": i, "reason": lost[0]})
+                continue
+            b_score = score_task(b_run.output, t.reference_test, t.repo)
+            o_score = score_task(o_run.final or "", t.reference_test, t.repo)
+            a_score = score_agentic(a_run, t.reference_test, t.repo)
+            if record is not None:
+                for arm, run, score in (
+                    ("baseline", b_run, b_score),
+                    ("orchestration", o_run, o_score),
+                    ("agentic", a_run, a_score),
+                ):
+                    record(
+                        {
+                            "goal": t.id,
+                            "run": i,
+                            "arm": arm,
+                            "void": bool(lost),
+                            "score": score,
+                            "result": asdict(run),
+                        }
+                    )
+            if lost:
+                void.append({"goal": t.id, "run": i, "reason": lost[0]})
+                continue
             b_runs.append(b_run)
             o_runs.append(o_run)
             a_runs.append(a_run)
-            b_scores.append(score_task(b_run.output, t.reference_test, t.repo))
-            o_scores.append(score_task(o_run.final or "", t.reference_test, t.repo))
-            a_scores.append(score_agentic(a_run, t.reference_test, t.repo))
+            b_scores.append(b_score)
+            o_scores.append(o_score)
+            a_scores.append(a_score)
             if a_run.error is not None:
                 a_errors.append(a_run.error)
+        if not b_runs:
+            continue
+        o_errors = [
+            str(run.error_message or run.status) for run in o_runs if run.status != "success"
+        ]
         # The per-iteration composites, kept rather than averaged away: baseline,
         # orchestration and agentic run inside the SAME loop iteration above, so these
         # are matched triples and the difference can be analysed pair by pair. Averaging
@@ -1040,6 +1098,7 @@ async def run_suite(
                 # Cost is the actual total spent across all k repetitions; latency is
                 # the mean observed duration so reports remain comparable across k.
                 "cost": sum(run.cost_usd for run in b_runs),
+                "tokens": _tokens(b_runs),
                 "ms": round(sum(run.duration_ms for run in b_runs) / len(b_runs)),
                 "estimated": any(
                     usage.estimated for run in b_runs for usage in run.usage_total.values()
@@ -1049,15 +1108,21 @@ async def run_suite(
             "orchestration": {
                 "composite": o_mean["composite"],
                 "cost": sum(run.cost_usd for run in o_runs),
+                "tokens": _tokens(o_runs),
                 "ms": round(sum(run.duration_ms for run in o_runs) / len(o_runs)),
                 "estimated": any(
                     usage.estimated for run in o_runs for usage in run.usage_total.values()
                 ),
                 "measured": o_measured,
+                # Runs the engine itself gave up on. They score 0.0 and they are real: a
+                # user would have got no answer either.
+                "errors": len(o_errors),
+                "error_sample": o_errors[0] if o_errors else None,
             },
             "agentic": {
                 "composite": a_mean["composite"],
                 "cost": sum(run.cost_usd for run in a_runs),
+                "tokens": _tokens(a_runs),
                 "ms": round(sum(run.duration_ms for run in a_runs) / len(a_runs)),
                 "estimated": any(
                     usage.estimated for run in a_runs for usage in run.usage_total.values()
@@ -1088,6 +1153,11 @@ async def run_suite(
             }
         )
 
+    return {"per_goal": per_goal, "aggregate": aggregate(per_goal, void)}
+
+
+def aggregate(per_goal: list[dict[str, Any]], void: list[dict[str, Any]]) -> dict[str, Any]:
+    """The totals over goals. Apart from run_suite so that saved goals can be totalled again."""
     names = ("baseline", "orchestration", "agentic")
     wins = {n: sum(1 for g in per_goal if g["winner"] == n) for n in names}
     ties = sum(1 for g in per_goal if g["winner"] == "tie")
@@ -1105,14 +1175,13 @@ async def run_suite(
     leaders = [n for n in names if wins[n] == best]
     verdict = leaders[0] if len(leaders) == 1 else "tie"
     return {
-        "per_goal": per_goal,
-        "aggregate": {
-            "wins": wins,
-            "ties": ties,
-            "cost_total": cost_total,
-            "any_estimated": any_estimated,
-            "agentic_errors": agentic_errors,
-            "unmeasured_goals": unmeasured_goals,
-            "verdict": verdict,
-        },
+        "wins": wins,
+        "ties": ties,
+        "cost_total": cost_total,
+        "any_estimated": any_estimated,
+        "agentic_errors": agentic_errors,
+        "unmeasured_goals": unmeasured_goals,
+        "verdict": verdict,
+        # Comparisons that could not be made, with the reason. Not in any number above.
+        "void": void,
     }

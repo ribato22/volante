@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
 import eval.run as run
 import pytest
 from eval.run import format_report
 
-from eval import calibrate_models
+from eval import calibrate_models, harness
+from volante.providers.fake import FakeProvider
 from volante.registry import Registry
 from volante.router import Router
-from volante.types import Task
+from volante.types import CanonicalResponse, ModelInfo, RunResult, Task, TextBlock, Usage
 
 _ARM_NAMES = ("baseline", "orchestration", "agentic")
 
@@ -378,3 +381,119 @@ def test_eval_refuses_windows_before_paying(monkeypatch) -> None:
         asyncio.run(run.main([]))
     with pytest.raises(SystemExit, match="needs POSIX"):
         calibrate_models.main(["--models", "a,b"])
+
+
+def test_format_report_says_what_was_not_measured() -> None:
+    result = _result([_per_goal("slugify")])
+    result["aggregate"]["void"] = [
+        {"goal": "roman", "run": 0, "reason": "cost cap reached: $1.00 of $1.00"},
+        {"goal": "calc", "run": 0, "reason": "cost cap reached: $1.00 of $1.00"},
+    ]
+
+    report = format_report(result)
+
+    assert "NOT MEASURED: 2" in report
+    assert "roman" in report and "calc" in report and "cost cap reached" in report
+
+
+def test_format_report_says_when_orchestration_gave_no_answer() -> None:
+    goal = _per_goal("slugify")
+    goal["arms"]["orchestration"].update(errors=2, error_sample="planner gave up")
+
+    report = format_report(_result([goal]))
+
+    assert "orchestration gave no answer in 2 run(s)" in report
+    assert "planner gave up" in report
+
+
+ARTIFACTS = Path(run.__file__).parent / "artifacts"
+
+
+def test_a_published_table_can_be_rebuilt_without_paying(capsys, monkeypatch) -> None:
+    monkeypatch.setattr(run, "build_providers_from_env", lambda: pytest.fail("would pay"))
+
+    asyncio.run(run.main(["--report", str(ARTIFACTS / "results-wide-fair.json")]))
+
+    out = capsys.readouterr().out
+    assert "-0.034  [95% CI -0.113, +0.045]  n=6 GOALS" in out
+    assert "agentic - baseline" in out
+
+
+def test_a_suite_split_over_two_runs_reads_as_one(capsys, tmp_path) -> None:
+    whole = ARTIFACTS / "results-wide-fair.json"
+    halves = []
+    for n, part in enumerate((slice(0, 2), slice(2, 6))):
+        artifact = json.loads(whole.read_text(encoding="utf-8"))
+        artifact["result"]["per_goal"] = artifact["result"]["per_goal"][part]
+        halves.append(tmp_path / f"{n}.json")
+        halves[n].write_text(json.dumps(artifact), encoding="utf-8")
+
+    asyncio.run(run.main(["--report", str(whole)]))
+    expected = capsys.readouterr().out
+    asyncio.run(run.main(["--report", *map(str, halves)]))
+
+    assert capsys.readouterr().out == expected
+    with pytest.raises(SystemExit, match="each goal once"):
+        asyncio.run(run.main(["--report", str(whole), str(halves[0])]))
+
+
+@pytest.fixture
+def paid(monkeypatch) -> FakeProvider:
+    """`main` with a fake model and a fake Runtime, so that what it writes can be read."""
+    answer = CanonicalResponse([TextBlock("an answer")], Usage(1000, 1000), "m-1", "end_turn", 1)
+    provider = FakeProvider(responses=[answer] * 50)
+    info = ModelInfo("m", "anthropic", {"coding"}, 200_000, 4_096, True, 0.002, 0.010)
+
+    class _Runtime:
+        async def aexecute(self, goal: str) -> RunResult:
+            return RunResult("success", "done", {}, None, cost_usd=0.5)
+
+    monkeypatch.setenv("VOLANTE_SANDBOX", "subprocess")
+    monkeypatch.setattr(
+        run, "build_providers_from_env", lambda: (Registry([info]), {"m": provider}, "m")
+    )
+    monkeypatch.setattr(run, "make_runtime_factory", lambda *args, **kwargs: _Runtime)
+    monkeypatch.setattr(run, "require_posix", harness.require_posix)  # conftest's skip on Windows
+    return provider
+
+
+def test_main_keeps_every_answer_and_what_it_cost(paid, tmp_path, capsys) -> None:
+    out = tmp_path / "r.json"
+
+    asyncio.run(run.main(["--goal", "roman", "--k", "1", "--json", str(out)]))
+
+    artifact = json.loads(out.read_text(encoding="utf-8"))
+    assert artifact["suite"] == ["roman"]
+    assert artifact["reported_models"] == ["m-1"]
+    assert artifact["prices_per_1k_usd"] == {"m": [0.002, 0.010]}
+    assert artifact["spent_usd"] == pytest.approx(0.024), "one call each for two arms"
+    assert artifact["calls_cut_off"] == 0
+    rows = [json.loads(x) for x in (tmp_path / "r.runs.jsonl").read_text("utf-8").splitlines()]
+    assert [r["arm"] for r in rows] == ["baseline", "orchestration", "agentic"]
+    assert rows[0]["result"]["output"] == "an answer"
+
+
+def test_main_stops_at_the_cap_and_keeps_the_goals_it_finished(paid, tmp_path, capsys) -> None:
+    out = tmp_path / "r.json"
+
+    asyncio.run(run.main(["--k", "1", "--max-cost-usd", "0.02", "--json", str(out)]))
+
+    artifact = json.loads(out.read_text(encoding="utf-8"))
+    assert [g["id"] for g in artifact["result"]["per_goal"]] == ["slugify"]
+    assert len(artifact["result"]["aggregate"]["void"]) == 8
+    assert "NOT MEASURED: 8" in capsys.readouterr().out
+
+
+def test_main_never_overwrites_a_paid_run(paid, tmp_path) -> None:
+    for name in ("r.json", "r.runs.jsonl"):
+        (tmp_path / name).write_text("paid for", encoding="utf-8")
+        with pytest.raises(SystemExit, match="already exists"):
+            asyncio.run(run.main(["--json", str(tmp_path / "r.json")]))
+        (tmp_path / name).unlink()
+    assert paid._index == 0
+
+
+def test_main_refuses_a_goal_the_suite_does_not_have(paid) -> None:
+    with pytest.raises(SystemExit, match="no goal 'rmoan' in suite 'eval'"):
+        asyncio.run(run.main(["--goal", "rmoan"]))
+    assert paid._index == 0
