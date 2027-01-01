@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- **The evaluation scores hidden tests only.** On single-file goals, 30% of the score was for tests
+  and a README that were merely present, even in an answer that solved nothing. New scores cannot
+  be compared with the ones published before.
+- **The evaluation waits out an outage instead of scoring it.** It can also stop at a cost
+  (`--max-cost-usd`), and it saves every answer as soon as it is paid for. What it could not
+  measure is listed.
+- **An equal score in the evaluation is a tie.** It counted as a win for the cheaper arm, so a table
+  of equal scores ended in `VERDICT: BASELINE`. That line is gone. The report gives the mean of each
+  arm and the interval of the difference.
+
+### Fixed
+- **Claude keeps its reasoning between tool calls.** In agentic tasks, Volante sent Claude's turns
+  back without their thinking blocks. No request failed, but Claude lost the reasoning that had
+  led to each tool call. Volante now needs version 0.47 or later of the `anthropic` package, the
+  first that supports thinking.
+- A run that the sandbox stops for printing too much always reports exit code -9. On a busy
+  machine it sometimes reported 255.
+- The README quotes the false-alarm rate of the `--verify` prompt that ships: it flagged 0 of 8
+  correct answers. The 45% quoted before was measured with the first version of that prompt.
+
 ## [0.11.0] - 2027-01-01
 
 **One model call by default on every surface, and Windows support.**
