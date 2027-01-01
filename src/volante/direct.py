@@ -19,6 +19,8 @@ single call cannot do at all, and which is the one thing this path gives up.
 
 from __future__ import annotations
 
+import asyncio
+import math
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection
@@ -34,6 +36,7 @@ from volante.providers.base import (
     ProviderError,
     call_provider,
     ensure_complete_response,
+    fallback_reason,
 )
 from volante.registry import Registry
 from volante.router import Router
@@ -55,7 +58,7 @@ async def answer_directly(
     registry: Registry,
     cost_meter: CostMeter,
     *,
-    call_timeout: float = 120.0,
+    call_timeout: float = math.inf,
     on_text: Any = None,
     verify: Callable[[str, str, str], Awaitable[Any]] | None = None,
     before_call: Callable[[str], None] | None = None,
@@ -66,6 +69,15 @@ async def answer_directly(
     The RunResult contract is unchanged on purpose: the CLI, MCP server, Web UI and
     library callers already read it, and a second result type would make the two paths
     diverge exactly where a user compares them.
+
+    A model that fails, runs out of time, or returns a cut-off or blank answer is recorded
+    in the trace and the next ranked one is asked. When none answers, the failed result
+    still carries what the calls cost and, in ``partial_artifacts["direct"]``, the text of
+    the best-ranked cut-off answer.
+
+    ``call_timeout`` limits one model call, in seconds, from start to finish. By default
+    only the provider's own limits apply: one call is the whole answer, and a total limit
+    would cut off a long one that is still arriving.
 
     ``verify`` (optional) is awaited once after a successful answer as
     ``await verify(goal, final, run_id)``, mirroring the Runtime's opt-in detector. The
@@ -97,6 +109,7 @@ async def answer_directly(
     }
 
     last_error: Exception | None = None
+    partial: dict[str, str] = {}
     for model_id in decision.ranked_model_ids:
         if model_id not in providers:
             continue
@@ -121,25 +134,34 @@ async def answer_directly(
         try:
             if before_call is not None:
                 before_call(model_id)
-            resp = await call_provider(providers[model_id], req, on_text)
+            resp = await asyncio.wait_for(
+                call_provider(providers[model_id], req, on_text), timeout=call_timeout
+            )
             note_success(model_id)
+            # Metered before the answer is judged: a cut-off or blank one is billed too.
+            cost_meter.add(model_id, resp.usage, cost_usd=resp.cost_usd)
+            final = "".join(b.text for b in resp.content if isinstance(b, TextBlock))
+            if final.strip():
+                partial.setdefault("direct", final)
+            ensure_complete_response(resp, phase="direct")
+            if not final.strip():
+                # Same rule as every other phase: a blank completion is a candidate
+                # failure, not an answer, so the next ranked model gets a turn.
+                raise EmptyOutputError(phase="direct model")
         except (ProviderError, TimeoutError) as exc:
+            if isinstance(exc, TimeoutError) and not exc.args:
+                exc.args = ("no answer before the time limit",)  # asyncio's has no text
             last_error = exc
             note_failure(model_id, exc)
             trace["fallback_events"].append(
-                {"model_id": model_id, "reason": "provider_unavailable", "message": str(exc)}
+                {
+                    "model_id": model_id,
+                    "reason": fallback_reason(exc) or "provider_unavailable",
+                    "message": str(exc),
+                }
             )
-            continue
-        cost_meter.add(model_id, resp.usage, cost_usd=resp.cost_usd)
-        ensure_complete_response(resp, phase="direct")
-        final = "".join(b.text for b in resp.content if isinstance(b, TextBlock))
-        if not final.strip():
-            # Same rule as every other phase: a blank completion is a candidate
-            # failure, not an answer, so the next ranked model gets a turn.
-            last_error = EmptyOutputError(phase="direct model")
-            trace["fallback_events"].append(
-                {"model_id": model_id, "reason": "invalid_output", "message": str(last_error)}
-            )
+            if getattr(exc, "stop_reason", None) == "early_stop":
+                break  # the caller's on_text asked to stop; another model is not wanted
             continue
         trace["executed_model_id"] = model_id
         checks = None
@@ -170,14 +192,14 @@ async def answer_directly(
     return RunResult(
         status="failed",
         final=None,
-        partial_artifacts={},
+        partial_artifacts=partial,
         failed_task="direct",
         usage_total=cost_meter.totals(),
         cost_usd=billed + credit,
         duration_ms=int((time.perf_counter() - started) * 1000),
         billed_usd=billed,
         credit_usd=credit,
-        error_code=getattr(last_error, "error_code", "provider_error"),
+        error_code=(last_error and fallback_reason(last_error)) or "provider_error",
         error_message=f"{type(last_error).__name__}: {last_error}"
         if last_error
         else "no configured model could answer",

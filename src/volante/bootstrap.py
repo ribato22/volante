@@ -10,6 +10,7 @@ not connect until it is called)."""
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -956,6 +957,9 @@ def make_direct_runtime_factory(
             cost_meter=cost_meter,
             available_tool_names=set(),
             phase_providers=providers,
+            # The default fits one sub-task. Here one call is the whole answer, and the
+            # adapters already give up on a silent connection or a stuck CLI.
+            call_timeout=math.inf,
         )
 
     return make_runtime

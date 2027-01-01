@@ -22,6 +22,7 @@ from volante.providers.base import (
     IncompleteOutputError,
     LLMProvider,
     ProviderError,
+    fallback_reason,
 )
 from volante.registry import Registry
 from volante.router import NoEligibleModelError, Router
@@ -344,28 +345,11 @@ class Runtime:
         *,
         phase: str,
     ) -> str | None:
-        if isinstance(error, TimeoutError):
-            return "provider_timeout"
         if phase == "planning" and isinstance(error, InvalidGoalError):
             return "context_unavailable"
         if phase == "planning" and isinstance(error, ValueError):
             return "invalid_plan"
-        if isinstance(error, IncompleteOutputError | EmptyOutputError):
-            # Before the retryable branch below, which would otherwise relabel an
-            # empty completion as an outage now that it is (correctly) retryable.
-            return error.error_code
-        if isinstance(error, ProviderError):
-            if error.quota_exhausted:
-                return "quota_exhausted"
-            if error.candidate_unavailable:
-                return "candidate_unavailable"
-            if error.provider_unavailable or error.retryable:
-                return "provider_unavailable"
-            # Kept for provider adapters that report emptiness as a plain
-            # ProviderError rather than through the type above.
-            if "empty" in str(error).lower():
-                return "invalid_output"
-        return None
+        return fallback_reason(error)
 
     @staticmethod
     def _phase_attempt_timeout(

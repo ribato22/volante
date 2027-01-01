@@ -624,6 +624,7 @@ class _Spy:
     def __init__(self) -> None:
         self.calls = 0
         self.error: Exception | None = None
+        self.stop_reason = "end_turn"
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         self.calls += 1
@@ -633,7 +634,7 @@ class _Spy:
             content=[TextBlock(text="answer")],
             usage=Usage(prompt_tokens=3, completion_tokens=5),
             model="spy",
-            stop_reason="end_turn",
+            stop_reason=self.stop_reason,
             latency_ms=1,
         )
 
@@ -704,6 +705,21 @@ def test_flags_that_match_no_model_are_a_setup_error(monkeypatch, capsys, flags)
 
     assert " ".join(flags) in capsys.readouterr().err
     assert [spy.calls for spy in spies.values()] == [0, 0]
+
+
+def test_failed_paid_run_is_in_the_ledger(monkeypatch, tmp_path, capsys) -> None:
+    """A cut-off answer used to end in an exception: exit 1, and no record of the money."""
+    ledger = tmp_path / "usage.jsonl"
+    monkeypatch.setenv("VOLANTE_USAGE_LOG", str(ledger))
+    _inventory(monkeypatch, _tiered("m", 3))["m"].stop_reason = "max_tokens"
+
+    assert cli.main(["--no-stream", "do it"]) == 1
+
+    (line,) = ledger.read_text(encoding="utf-8").splitlines()
+    record = json.loads(line)
+    assert record["status"] == "failed"
+    assert record["billed_usd"] > 0
+    assert "error: incomplete_output" in capsys.readouterr().out
 
 
 def test_prefer_cheap_is_reported_as_cheap(monkeypatch, capsys) -> None:

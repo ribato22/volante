@@ -10,6 +10,8 @@ contract it must not break while doing so.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import replace
 
 import pytest
@@ -49,27 +51,32 @@ def _model(mid: str, tier: int = 3, billing: str = "card") -> ModelInfo:
 
 
 class _Provider:
-    def __init__(self, name: str, reply: str | Exception) -> None:
+    def __init__(
+        self, name: str, reply: str | Exception, stop_reason: str = "end_turn", delay: float = 0
+    ) -> None:
         self.name = name
         self._reply = reply
+        self._stop_reason = stop_reason
+        self._delay = delay
         self.calls = 0
         self.last: CanonicalRequest | None = None
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         self.calls += 1
         self.last = req
+        await asyncio.sleep(self._delay)
         if isinstance(self._reply, Exception):
             raise self._reply
         return CanonicalResponse(
             content=[TextBlock(text=self._reply)],
             usage=Usage(prompt_tokens=3, completion_tokens=5),
             model=self.name,
-            stop_reason="end_turn",
+            stop_reason=self._stop_reason,
             latency_ms=1,
         )
 
 
-async def _run(providers: dict[str, _Provider], models: list[ModelInfo]):
+async def _run(providers: dict[str, _Provider], models: list[ModelInfo], **kwargs):
     registry = Registry(models)
     return await answer_directly(
         "write a slug function",
@@ -78,6 +85,7 @@ async def _run(providers: dict[str, _Provider], models: list[ModelInfo]):
         providers,  # type: ignore[arg-type]
         registry,
         CostMeter(),
+        **kwargs,
     )
 
 
@@ -143,6 +151,103 @@ async def test_a_blank_answer_is_a_candidate_failure_not_an_answer() -> None:
     assert (
         result.routing_decisions["__direct__"]["fallback_events"][0]["reason"] == "invalid_output"
     )
+
+
+async def test_truncated_answer_moves_to_the_next_model() -> None:
+    """A cut-off answer used to raise out of the run: no other model was asked, and the
+    call that had been paid for was in no total and no ledger."""
+    cut = _Provider("strong", "def slug(s):", stop_reason="max_tokens")
+    ok = _Provider("weak", "the whole answer")
+    models = [
+        replace(_model("strong", 4), cost_per_1k_out=1.0),
+        replace(_model("weak", 1), cost_per_1k_out=1.0),
+    ]
+
+    result = await _run({"strong": cut, "weak": ok}, models)
+
+    assert result.status == "success"
+    assert result.final == "the whole answer"
+    event = result.routing_decisions["__direct__"]["fallback_events"][0]
+    assert (event["model_id"], event["reason"]) == ("strong", "incomplete_output")
+    assert "max_tokens" in event["message"]
+    assert result.billed_usd == pytest.approx(0.010), "both calls were billed"
+
+
+async def test_truncated_answer_without_fallback_keeps_the_partial_text() -> None:
+    cut = _Provider("m", "def slug(s):", stop_reason="max_tokens")
+
+    result = await _run({"m": cut}, [replace(_model("m"), cost_per_1k_out=1.0)])
+
+    assert (result.status, result.final) == ("failed", None), "a part is not an answer"
+    assert result.partial_artifacts["direct"] == "def slug(s):"
+    assert result.billed_usd > 0
+    assert result.error_code == "incomplete_output"
+
+
+async def test_the_best_ranked_partial_text_is_the_one_kept() -> None:
+    providers = {
+        "strong": _Provider("strong", "strong part", stop_reason="max_tokens"),
+        "weak": _Provider("weak", "weak part", stop_reason="max_tokens"),
+    }
+
+    result = await _run(providers, [_model("strong", 4), _model("weak", 1)])
+
+    assert result.partial_artifacts["direct"] == "strong part"
+
+
+async def test_a_caller_that_stops_the_stream_is_not_sent_to_another_model() -> None:
+    """`on_text` returning a truthy value means stop, not "ask somebody else"."""
+    stopped = _Provider("strong", "enough", stop_reason="early_stop")
+    other = _Provider("weak", "unwanted")
+
+    result = await _run(
+        {"strong": stopped, "weak": other}, [_model("strong", 4), _model("weak", 1)]
+    )
+
+    assert other.calls == 0
+    assert (result.status, result.error_code) == ("failed", "incomplete_output")
+    assert result.partial_artifacts["direct"] == "enough"
+
+
+async def test_call_timeout_is_enforced() -> None:
+    hung = _Provider("strong", "too late", delay=5)
+    ok = _Provider("weak", "in time")
+    started = time.perf_counter()
+
+    result = await _run(
+        {"strong": hung, "weak": ok}, [_model("strong", 4), _model("weak", 1)], call_timeout=0.2
+    )
+
+    assert time.perf_counter() - started < 1
+    assert result.final == "in time"
+    event = result.routing_decisions["__direct__"]["fallback_events"][0]
+    assert event["reason"] == "provider_timeout"
+    assert "time limit" in event["message"], "asyncio's own error has no text"
+
+
+async def test_every_model_timing_out_says_so() -> None:
+    result = await _run({"m": _Provider("m", "x", delay=5)}, [_model("m")], call_timeout=0.05)
+
+    assert (result.status, result.error_code) == ("failed", "provider_timeout")
+    assert "time limit" in result.error_message
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (ProviderError("plan used up", retryable=False, quota_exhausted=True), "quota_exhausted"),
+        (
+            ProviderError("no model", retryable=False, candidate_unavailable=True),
+            "candidate_unavailable",
+        ),
+        (ProviderError("overloaded", retryable=True), "provider_unavailable"),
+    ],
+)
+async def test_failover_reasons_use_the_names_the_orchestrated_path_uses(error, reason) -> None:
+    result = await _run({"m": _Provider("m", error)}, [_model("m")])
+
+    assert result.routing_decisions["__direct__"]["fallback_events"][0]["reason"] == reason
+    assert result.error_code == reason
 
 
 async def test_every_model_failing_returns_a_structured_failure() -> None:
@@ -324,6 +429,18 @@ async def test_the_detectors_own_call_is_counted_and_capped(monkeypatch) -> None
     assert sub.calls == 1
     assert result.subscription_calls == 1
     assert "subscription cap" in result.checks.error
+
+
+async def test_one_call_has_no_total_time_limit_unless_the_caller_sets_one() -> None:
+    """One call is the whole answer. The adapters already give up on a silent connection or
+    a stuck CLI; a total limit on top would cut off a long answer that is still arriving."""
+    runtime = _runtime({"m": _Provider("m", "answer")}, [_model("m")])
+    assert runtime.call_timeout == float("inf")
+    assert (await runtime.aanswer("g")).final == "answer"
+
+    runtime = _runtime({"m": _Provider("m", "answer", delay=5)}, [_model("m")])
+    runtime.call_timeout = 0.05
+    assert (await runtime.aanswer("g")).error_code == "provider_timeout"
 
 
 async def test_verification_leaves_no_workspace_behind(tmp_path) -> None:
