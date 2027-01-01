@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format is based on
   - Kimi K3 accepts no temperature but 1. It says so in words that Volante did not recognise, and it
     is the default `MOONSHOT_API_KEY` model, so every call to it failed.
   - An answer that is not streamed may take ten minutes. It was cut off after two, and billed.
+- An error that an OpenAI-compatible server sends in the middle of an answer counts as an outage and
+  is tried again. It used to end the run.
 - An account without balance at Z.ai or DeepSeek is not retried. Volante goes on to your next model.
 - A run that the sandbox stops for printing too much always reports exit code -9. On a busy
   machine it sometimes reported 255.

@@ -226,3 +226,18 @@ async def test_a_stream_that_goes_silent_is_retryable(wire_server):
 
     assert caught.value.retryable
     assert str(caught.value), "httpx leaves this one blank"
+
+
+async def test_an_error_inside_a_stream_is_retryable(wire_server):
+    """The server had taken the request and then failed. That carries no HTTP status, and it
+    used to read as a rejected request."""
+
+    def fails_while_writing(body: dict[str, Any]) -> tuple[int, Any]:
+        chunk = _permissive(body)[1].split("\n\n")[0]
+        error = {"code": "1234", "message": "Network error, please try again later"}
+        return 200, f"{chunk}\n\ndata: {json.dumps({'error': error})}\n\n"
+
+    with pytest.raises(ProviderError, match="Network error") as caught:
+        await _provider(wire_server(fails_while_writing)).stream(REQ, lambda _delta: None)
+
+    assert caught.value.retryable

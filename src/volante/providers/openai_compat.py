@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, BadRequestError
+from openai import APIConnectionError, APIError, APITimeoutError, AsyncOpenAI, BadRequestError
 
 from volante.providers.base import (
     ProviderError,
@@ -135,7 +135,9 @@ def _classify_error(err: BaseException) -> tuple[bool, int | None]:
     status = _status_of(err)
     if status is not None:
         return (status in _RETRYABLE_STATUSES or status >= 500), status
-    return _is_network_error(err), None
+    # The SDK's bare APIError is an error event inside a stream: the request was accepted,
+    # and then the server failed.
+    return type(err) is APIError or _is_network_error(err), None
 
 
 def _to_provider_error(err: BaseException, billing: str) -> ProviderError:
