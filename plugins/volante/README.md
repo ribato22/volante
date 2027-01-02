@@ -12,7 +12,7 @@ it best.
 ```
 
 **Prerequisites:** [`uv`](https://docs.astral.sh/uv/) on your PATH (the plugin launches the
-server with `uvx`, which fetches the pinned `volante[mcp]==0.11.0` package from
+server with `uvx`, which fetches the pinned `volante[mcp]==0.11.1` package from
 PyPI on first use), and at least one provider configured in your environment (e.g.
 `CLAUDE_CODE_ENABLED=1`, `CODEX_ENABLED=1`, `ANTHROPIC_API_KEY`, or an
 `OPENAI_COMPAT_*` endpoint — see the

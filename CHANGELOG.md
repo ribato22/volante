@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.11.1] - 2027-01-02
+
+**Models that think first get the time they need, and workers that use tools hear what they need
+to know.**
+
 ### Changed
 - **The evaluation scores hidden tests only.** On single-file goals, 30% of the score was for tests
   and a README that were merely present, even in an answer that solved nothing. New scores cannot
@@ -32,8 +37,9 @@ All notable changes to this project are documented here. The format is based on
   back without their thinking blocks. No request failed, but Claude lost the reasoning that had
   led to each tool call. Volante now needs version 0.47 or later of the `anthropic` package, the
   first that supports thinking.
-- **Models that think first work through an OpenAI-compatible endpoint.** These come from the
-  providers' documentation and were checked against a local server, not yet against their APIs.
+- **Models that think first work through an OpenAI-compatible endpoint.** GLM was checked against
+  Z.ai's API. What the others need comes from their documentation and was checked against a local
+  server.
   - In agentic tasks, Volante sends back the reasoning that GLM, Kimi and DeepSeek want returned,
     and the signature that Gemini puts on a tool call. Kimi, DeepSeek, and Gemini 3 and 4 reject
     the next request without it, so such a task ended at its second turn. When the context of a
@@ -42,6 +48,16 @@ All notable changes to this project are documented here. The format is based on
     is the default `MOONSHOT_API_KEY` model, so every call to it failed.
   - An answer that is not streamed may take 15 minutes. It was cut off after two, and billed.
   - When a server reports no usage, the estimate of the cost counts the thinking too.
+- **A worker that uses tools is told when one turn is left.** It has 8 turns, and when it still
+  used a tool in the last one, its task failed and all its work was lost.
+- **It is told to hand over its files.** Only its last message reaches the next worker and the final
+  answer. Nobody said so. In one run, a worker only described the tests it had written, and the next
+  one had to write them again.
+- **It is told what it can run.** In Docker, `run_python` has the standard library and no network. A
+  model spent most of its turns looking for `pytest`.
+- **`volante --orchestrate` prints whole lines.** Models send a few characters at a time, and each
+  piece had its worker's label in front of it, so nobody could read the live output. Each turn of a
+  worker now starts on a new line, in the Web UI as well.
 - An error that an OpenAI-compatible server sends in the middle of an answer counts as an outage. A
   worker tries again, and other calls go to your next model. It used to end the run.
 - An account without balance at Z.ai or DeepSeek is not retried. Volante goes on to your next model.
