@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
+**An answer with broken Python goes back to the model once, and orchestration was compared with one
+call again on current models.**
+
 ### Added
 - **An answer with broken Python goes back to the model once.** In the comparison below, one call
   failed one goal of 19: an example in a docstring held the quotes that end it, and Python could not
