@@ -193,9 +193,9 @@ volante --version
 volante --list-models                   # what your environment currently offers, offline
 ```
 
-On a Python older than 3.11.10, `pip` stops with `No matching distribution found for volante`. `uvx`
-stops too when you ask it for `volante[mcp]` and such a Python is the first one it finds. With
-`--python 3.12` it does not.
+On a Python older than 3.11.10, `pip` stops with `No matching distribution found for volante`.
+`uvx volante` gets a newer Python by itself. For `volante[mcp]`, `uvx` does not look for one, so keep
+`--python 3.12` in that command.
 
 `volante` needs at least one configured provider before it can run a goal — see
 [Providers](#providers) for the two-line setup. Until then `--list-models` and `--help` work and

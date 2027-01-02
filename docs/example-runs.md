@@ -17,8 +17,8 @@ Afterwards every answer was run against the examples in its goal:
 
 Both wrong checks are about an error that the goal states. 0.12.0 had no way to write such a check.
 Newer versions have one: `assert raises(ValueError, lambda: median([]))`. To compare them, each goal
-was sent three more times to both. Each version got 7 right answers in 18 runs. 0.12.0 flagged 4 of
-them, and the newer version none. With other goals and models
+was sent six more times to both. 0.12.0 flagged 9 of its 15 right answers, and the newer version none
+of its 13. With other goals and models
 [right answers still get flagged](../eval/artifacts/README.md#checks-for-an-error-and-small-local-models-2027-01-02),
 only less often.
 

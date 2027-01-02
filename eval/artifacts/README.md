@@ -1041,14 +1041,14 @@ threshold or longer cooldown.
 Two of the [example runs](../../docs/example-runs.md) flagged a right answer. Both goals state an
 error, and the prompt did not say how to check one. So `qwen2.5-coder:7b` made up
 `assert median([]) == ValueError` and `assert parse_duration('5x') raises ValueError`, which fail
-whatever the answer does. Only one of the eleven eval goals of August 2026 speaks of an error, so the
-measurements above could not show this.
+whatever the answer does. Only one of the eleven eval goals of August 2026 speaks of an error, so
+the measurements above could not show this.
 
 A goal that speaks of an error now adds one line to the prompt. It asks for
 `assert raises(ValueError, lambda: f(x))`, where `raises` is a helper that Volante defines. Each
 model wrote its checks once per goal and prompt, at temperature 0. The same answers then ran against
 both sets of checks in Docker. The last two columns say how many were flagged, passed, or left at
-"not enough evidence".
+"not enough evidence". Two answers with the same code count once.
 
 | Checks from | Goals | Answers | 0.12.0 | Now |
 |---|---|---|---|---|
@@ -1066,9 +1066,13 @@ both sets of checks in Docker. The last two columns say how many were flagged, p
 No check from Sonnet flagged a right answer. With the old prompt it left the error out, though, and
 18 of 20 answers that ignore the error passed.
 
+A goal that states no error gets the same prompt as before. Its numbers moved a little because a line
+that is no Python no longer counts as a check.
+
 Checks from a small model still flag about a third of the right answers. Of the 132 left, 59 met a
 check with a wrong expected result, 49 a name that does not exist, and 26 an error expected from a
-valid input. On goals that state an error, before and now:
+valid input. Some met more than one of these, and a few failed for another reason. On goals that
+state an error, before and now:
 
 | Model | Right answers flagged |
 |---|---|
@@ -1077,16 +1081,21 @@ valid input. On goals that state an error, before and now:
 | `mistral:7b` | 72, then 30 of 72 |
 | `phi3:mini` | 55, then 49 of 72 |
 
-Larger goals gained little: 61 of 81 right answers were flagged, and 53 still are.
+Most of the gain is in the small goals. For the ten larger ones that state an error, these models
+flagged 61 of 81 right answers, and still flag 53.
 
-Two details of the change come from these runs:
+Some details of the change come from these runs and from nine more small goals:
 
 - The line is left out when a goal speaks of no error. When every goal had it, `qwen2.5-coder:7b`
   wrote checks for errors that were not in the goal, and flagged all 22 right answers to the ten
   larger goals without one. Without the line it flagged 10.
-- Small models write `ValueError` even when the goal names no error, so a name that is not in the
-  goal becomes `Exception`. A `NameError` does not count there, or an answer without the function
-  would pass.
+- Words such as "x raised to the power n" and "the mean squared error" do not count as an error. On
+  five such goals the four small models flagged 11 of 20 right answers with the line, and 3 without.
+- Small models write `ValueError` even when the goal names no error, or when it says "exits with an
+  error". So a name that is not in the goal becomes `Exception`, and there an exit counts too. A
+  `NameError` does not, or an answer without the function would pass.
+- A generator runs only when something reads it, so `raises` asks it for one value. Without that, a
+  right generator looked as if it raised nothing.
 
 There are 68 goals. Thirty are small: the six of the example runs, and 24 that were written for this
 measurement, with their right answers, before any check was seen. The 18 of them that name an error
@@ -1100,13 +1109,13 @@ Limits:
 
 - One broken answer that was flagged before passes now: `to_roman` with the checks of `phi3:mini`.
   All its old checks failed with a `NameError`, which would have flagged any answer.
-- Sonnet wrote its checks in one conversation that held all goals, outside Volante. It saw the goals
-  without a name for the error only with the new prompt: 30 of 34 right answers passed and none was
-  flagged.
+- Sonnet wrote its checks in one conversation that held all goals, outside Volante. The 18 goals that
+  say "raises an error" are not in its rows, because it got them only with the new prompt. There it
+  flagged none of 34 right answers, and all 18 broken ones.
 - Of the local models, only `qwen2.5-coder:7b` got the eleven larger goals as they are.
 - Many answers share a goal, and each model wrote its checks once per goal, so these counts do not
   give a rate for other goals.
 
-Last, the six goals of the example runs went through the CLI three times with each version, with
-`qwen2.5-coder:7b` and Docker. Each version got 7 right answers in 18 runs. 0.12.0 flagged 4 of
-them, and the new version none.
+Last, the six goals of the example runs went through the CLI six times with each version, with
+`qwen2.5-coder:7b` and Docker. 0.12.0 flagged 9 of its 15 right answers, and the new version none of
+its 13. The first half of these runs used an earlier commit of the change.

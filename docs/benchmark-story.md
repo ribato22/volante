@@ -62,7 +62,8 @@ measurement is narrower and stated precisely:
 - **The detector** (`--verify`): it flagged 0 of 8 correct answers, 8 of 8 coarse
   defects and 5 of 6 defects shaped like a real edit. So a clean report is evidence,
   not a guarantee. It is a *detector* and a useless *actuator* (a repair pass fed its
-  own failing checks moved a score 0.000).
+  own failing checks moved a score 0.000). Small local models write worse checks: in
+  January 2027, four of them flagged 132 of 359 right answers.
 - **The reliability work**: unparsable output dropped from 2/8 to 0/8, not as an arm
   comparison but as a property of the engine.
 - **Circuit breaking**: a model in an outage stops being probed — 30 → 15 calls on a
