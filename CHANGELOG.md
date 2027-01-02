@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- **The documentation tells you to install Volante before you add the Claude Code plugin.** The first
+  start of the MCP server downloads about 50 MB, and Claude Code waits 30 seconds for a server. At
+  20 Mbit/s the first start failed and the second one worked. At 5 Mbit/s three in a row failed,
+  because the download of Python began again each time. After
+  `uv tool install --python 3.12 "volante[mcp]"` the plugin uses that installation and downloads
+  nothing.
+
 ## [0.12.1] - 2027-01-02
 
 **The MCP server starts on computers with an older default Python, and `--verify` can check an

@@ -571,6 +571,19 @@ volante-mcp
 uv sync --extra mcp && uv run --extra mcp python -m volante_mcp
 ```
 
+The first start with `uvx` downloads about 50 MB: the packages, and Python 3.12 if you do not have it.
+MCP clients do not wait long for a server: [Claude Code](https://code.claude.com/docs/en/mcp) 30
+seconds, [Codex CLI](https://developers.openai.com/codex/mcp) 10. So install Volante first. `uvx` uses
+that installation as long as it has the version in the command:
+
+```bash
+uv tool install --python 3.12 "volante[mcp]"
+```
+
+If the client has already given up, do this and start the server again. In Claude Code, open `/mcp`
+and choose Reconnect. On Windows, close the client before you run `uv tool upgrade volante`. A running
+server locks its files.
+
 Register it with your client. **Claude Code** — one command:
 
 ```bash

@@ -6,14 +6,29 @@ it best.
 
 ## Install
 
+In a terminal, with [`uv`](https://docs.astral.sh/uv/) on your PATH:
+
+```bash
+uv tool install --python 3.12 "volante[mcp]"
 ```
+
+Then, in Claude Code:
+
+```text
 /plugin marketplace add ribato22/volante
 /plugin install volante@volante
 ```
 
-**Prerequisites:** [`uv`](https://docs.astral.sh/uv/) on your PATH (the plugin launches the
-server with `uvx`, which fetches the pinned `volante[mcp]==0.12.1` package from
-PyPI on first use), and at least one provider configured in your environment (e.g.
+The plugin launches the server with `uvx`, which uses that installation if it has the pinned version,
+`volante[mcp]==0.12.1`. If not, `uvx` fetches the pinned version from PyPI while Claude Code waits for
+the server. The first time that is about 50 MB, and Claude Code gives up after 30 seconds. If it
+reports that the server failed to connect, run the `uv` command, then open `/mcp` and choose
+Reconnect.
+
+On Windows, close Claude Code before you run `uv tool upgrade volante`. A running server locks its
+files.
+
+**Prerequisites:** at least one provider configured in your environment (e.g.
 `CLAUDE_CODE_ENABLED=1`, `CODEX_ENABLED=1`, `ANTHROPIC_API_KEY`, or an
 `OPENAI_COMPAT_*` endpoint — see the
 [main README](https://github.com/ribato22/volante#connect-your-models)).

@@ -19,13 +19,14 @@ no server of its own, so your goal goes straight to the models you set up.
 [uv](https://docs.astral.sh/uv/) installs Volante together with a Python that suits it:
 
 ```bash
-uv tool install --python 3.12 volante
+uv tool install --python 3.12 "volante[mcp]"
 ```
 
 `pip install volante` works in an environment with Python 3.11.10 or newer. On an older one, pip stops
 with `No matching distribution found for volante`.
 
-For Claude Code there is a plugin, which needs uv too. It adds the command `/volante:run`.
+For Claude Code there is also a plugin. It adds the command `/volante:run`. Run the uv command above
+first: the download is about 50 MB, and Claude Code gives a server only 30 seconds to start.
 
 ```text
 /plugin marketplace add ribato22/volante
