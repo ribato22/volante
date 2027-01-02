@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import volante.providers.openai_compat as oc
+from volante.projector import PHASE_TIMEOUT_S
 from volante.providers.base import ProviderError
 from volante.types import CanonicalRequest, TextBlock, Usage, text
 
@@ -66,9 +67,10 @@ async def test_construct_passes_base_url_api_key_and_default_timeout(monkeypatch
     assert capture["base_url"] == "https://api.moonshot.cn/v1"
     assert capture["api_key"] == "sk-test"
     # An unstreamed answer is silent until it is finished, and a thinking model takes minutes.
-    assert capture["timeout"] == 600.0
+    # A server that is not there has to show at once, or the next model waits for it.
+    assert capture["timeout"].read == PHASE_TIMEOUT_S
+    assert capture["timeout"].connect == 5.0
     assert capture["max_retries"] == 0
-    assert provider.timeout == 600.0
 
 
 async def test_custom_timeout_is_forwarded_to_client(monkeypatch):
@@ -77,10 +79,10 @@ async def test_custom_timeout_is_forwarded_to_client(monkeypatch):
         base_url="http://localhost:11434/v1",
         api_key="ollama",
         model="llama3.2",
-        timeout=5.0,
+        timeout=7.0,
     )
-    assert capture["timeout"] == 5.0
-    assert provider.timeout == 5.0
+    assert capture["timeout"].read == 7.0
+    assert provider.timeout == 7.0
 
 
 async def test_ollama_base_url_is_configurable(monkeypatch):

@@ -103,6 +103,41 @@ async def test_a_temperature_the_model_has_fixed_is_dropped(wire_server):
     assert server.bodies[-1]["max_tokens"] == REQ.max_tokens
 
 
+async def test_a_400_that_only_mentions_temperature_changes_nothing(wire_server):
+    """A server can quote the goal in its error. Every later call then ran at the server's
+    default, planning included."""
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        if "Celsius" in json.dumps(body["messages"]):
+            return _bad_request(None, None, "context too long: 'a temperature converter, Celsius")
+        return _permissive(body)
+
+    server = wire_server(reply)
+    provider = _provider(server)
+    with pytest.raises(ProviderError, match="context too long"):
+        await provider.complete(replace(REQ, messages=[text("user", "Celsius to Kelvin")]))
+    await provider.complete(REQ)
+
+    assert server.bodies[-1]["temperature"] == REQ.temperature
+
+
+@pytest.mark.parametrize("mode", ["complete", "stream"])
+async def test_an_estimate_counts_the_thinking(mode, wire_server):
+    """It is billed as output, and most of it. Left out, such an answer cost next to nothing."""
+
+    def reply(body: dict[str, Any]) -> tuple[int, Any]:
+        part = {"role": "assistant", "content": "ok", "reasoning_content": "x" * 4_000}
+        name = "delta" if body.get("stream") else "message"
+        answer = {"id": "x", "created": 1, "model": "m", "object": "chat.completion"}
+        answer["choices"] = [{"index": 0, "finish_reason": "stop", name: part}]
+        return 200, f"data: {json.dumps(answer)}\n\n" if body.get("stream") else answer
+
+    usage = (await _call(_provider(wire_server(reply)), mode)).usage
+
+    assert usage.estimated
+    assert usage.completion_tokens == pytest.approx(1_000, abs=5)
+
+
 class _Tool:
     name = "run_python"
     spec = ToolSpec(name, "Run Python", {"type": "object"})

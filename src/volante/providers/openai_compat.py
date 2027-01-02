@@ -7,8 +7,16 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from openai import APIConnectionError, APIError, APITimeoutError, AsyncOpenAI, BadRequestError
+from openai import (
+    APIConnectionError,
+    APIError,
+    APITimeoutError,
+    AsyncOpenAI,
+    BadRequestError,
+    Timeout,
+)
 
+from volante.projector import PHASE_TIMEOUT_S
 from volante.providers.base import (
     ProviderError,
     classify_429,
@@ -193,9 +201,9 @@ class OpenAICompatProvider:
         api_key: str,
         model: str,
         *,
-        # The SDK's own default. An unstreamed answer is silent until it is finished, so this
-        # caps all of it, and a model that thinks first can write for minutes.
-        timeout: float = 600.0,
+        # How long the server may be silent. An unstreamed answer is silent until it is
+        # finished, so this caps all of it, and a model that thinks first writes for minutes.
+        timeout: float = PHASE_TIMEOUT_S,
         config: BackendConfig | None = None,
         billing: str = "card",
     ) -> None:
@@ -208,22 +216,22 @@ class OpenAICompatProvider:
         self._client = AsyncOpenAI(
             base_url=base_url,
             api_key=api_key,
-            timeout=timeout,
+            timeout=Timeout(timeout, connect=5.0),  # the SDK's own limit for connecting
             max_retries=0,
         )
         self._rejected: set[str] = set()
 
-    def _request_kwargs(self, req: CanonicalRequest) -> dict[str, Any]:
+    def _request_kwargs(self, req: CanonicalRequest, rejected: set[str]) -> dict[str, Any]:
         """Wire arguments for `req`, without the parameters this model has rejected."""
         limit = self.config.output_tokens_param
-        if limit in self._rejected:
+        if limit in rejected:
             limit = "max_completion_tokens"
         kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": _to_chat_messages(req.messages),
             limit: req.max_tokens,
         }
-        if "temperature" not in self._rejected:
+        if "temperature" not in rejected:
             kwargs["temperature"] = req.temperature
         if req.tools:
             kwargs["tools"] = [
@@ -247,20 +255,24 @@ class OpenAICompatProvider:
         billed and the answer is remembered, so a model costs at most two extra round trips.
         A `temperature` needs no code: Kimi only says so in words, and no answer depends on it.
         """
+        rejected = set(self._rejected)
         while True:
-            kwargs = self._request_kwargs(req)
+            kwargs = self._request_kwargs(req, rejected)
             try:
-                return await self._client.chat.completions.create(**kwargs, **extra)
+                response = await self._client.chat.completions.create(**kwargs, **extra)
             except BadRequestError as err:
-                # Checked against what THIS call sent, not `_rejected`: a parallel call may
-                # have recorded the same rejection first. It also ends the loop, because a
-                # recorded parameter is not sent again.
+                # Checked against what THIS call sent. That also ends the loop, because a
+                # rejected parameter is not sent again.
                 param = err.param if (err.param, err.code) in _UNSUPPORTED else None
                 if param is None and "temperature" in str(err).lower():
                     param = "temperature"
                 if param not in kwargs:
                     raise
-                self._rejected.add(param)
+                rejected.add(param)
+            else:
+                # Only now: a 400 about something else can quote a goal that says "temperature".
+                self._rejected |= rejected
+                return response
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         start = time.monotonic()
@@ -303,7 +315,8 @@ class OpenAICompatProvider:
             usage = Usage(
                 prompt_tokens=_est(_join_input_text(req.messages)),
                 completion_tokens=_est(
-                    text_out
+                    (reasoning or "")
+                    + text_out
                     + "".join(getattr(tc.function, "arguments", "") or "" for tc in tool_calls)
                 ),
                 estimated=True,
@@ -398,7 +411,7 @@ class OpenAICompatProvider:
             tool_args = "".join(acc["arguments"] or "" for acc in tool_acc.values())
             usage = Usage(
                 prompt_tokens=_est(_join_input_text(req.messages)),
-                completion_tokens=_est(text_out + tool_args),
+                completion_tokens=_est(reasoning + text_out + tool_args),
                 estimated=True,
             )
         else:
