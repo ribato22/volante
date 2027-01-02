@@ -26,6 +26,21 @@ All notable changes to this project are documented here. The format is based on
   downloads it when it is missing, also next to a newer one. Where uv may not download anything,
   install Python 3.12 first. If you added the server by hand, put `--python 3.12` in front of
   `--from`.
+- **`--verify` can check an error that the goal states.** Nothing told the model that writes the
+  checks how to say that an input raises an error. Small models made something up, such as
+  `assert f('5x') raises ValueError`, and such a line fails whatever the answer does. Claude Sonnet
+  left the error out, so an answer that ignored it passed. Now the check reads
+  `assert raises(ValueError, lambda: f('5x'))`.
+  - With checks from four small local models, 114 of 289 right answers to goals with an error were
+    flagged. 0.12.0 flagged 252. Checks from Claude Sonnet now find all 20 answers that ignore the
+    error. Before, 18 of them passed.
+  - When the goal does not name the error, any error will do. A goal that speaks of no error gets the
+    same prompt as before.
+  - A check that is no Python is left out. Checks that only expect errors count as "not enough
+    evidence", because none of them looked at a result.
+  - Over all goals, checks from these small models still flag about a third of the right answers.
+    [The measurement](eval/artifacts/README.md#checks-for-an-error-and-small-local-models-2027-01-02)
+    has all numbers.
 
 ## [0.12.0] - 2027-01-02
 

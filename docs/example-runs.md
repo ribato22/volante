@@ -15,6 +15,13 @@ Afterwards every answer was run against the examples in its goal:
 | [human_size](#human_size) | Wrong: 1023 gives `'1023.0 B'` | 3 of 4 passed. The fourth found the mistake |
 | [to_roman](#to_roman) | Right | 19 of 19 passed |
 
+Both wrong checks are about an error that the goal states. 0.12.0 had no way to write such a check.
+Newer versions have one: `assert raises(ValueError, lambda: median([]))`. To compare them, each goal
+was sent three more times to both. Each version got 7 right answers in 18 runs. 0.12.0 flagged 4 of
+them, and the newer version none. With other goals and models
+[right answers still get flagged](../eval/artifacts/README.md#checks-for-an-error-and-small-local-models-2027-01-02),
+only less often.
+
 The model ran in Ollama 0.1.46 with `OLLAMA_CONTEXT=2048`. That old version sends no token counts
 with a streamed answer, so the cost line says `estimated`.
 

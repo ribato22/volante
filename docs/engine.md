@@ -79,6 +79,11 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
   that. It reports three states, including "not enough evidence" when your goal states no expected
   result. Measured: 0 false positives and 0 false negatives across 8 goals against a coarse defect,
   5 of 6 caught against edit-shaped ones. A clean report is evidence, not a guarantee.
+  A check such as `assert raises(ValueError, lambda: median([]))` passes when that call raises that
+  error. Where the goal does not name the error, the check says `Exception` and any error will do.
+  Checks that only expect errors count as "not enough evidence", because none of them looked at a
+  result. A small local model writes worse checks: with four of them,
+  [132 of 359 right answers were flagged](../eval/artifacts/README.md#checks-for-an-error-and-small-local-models-2027-01-02).
 - **Broken Python goes back once.** When a Python file in the answer does not parse, the same model
   is shown the faulty line and asked for the whole answer again. That is a second call, and a
   `notice` in the summary says so. An answer that parses costs nothing extra. If the second answer
@@ -776,7 +781,8 @@ uv run volante --calibrate measurements.json
 `--calibrate-feedback OTHER_LEDGER` merges additional ledgers; `--no-calibrate-feedback` skips
 them all. Only runs whose derived checks **all passed** become graded entries (score 1.0). A flagged
 run does not, because the check itself can be wrong: the first version of the prompt flagged correct
-code in 10 of 22 runs. The current version did so in 0 of 8, which is too few to grade a model on.
+code in 10 of 22 runs. The current version did so in 0 of 8, which is too few to grade a model on,
+and with checks from small local models in 132 of 359.
 Calibration says exactly how many runs it set aside and why. Observations older than 90 days stop
 being evidence (`VOLANTE_FEEDBACK_MAX_AGE_DAYS`, 0 for no cutoff): the ledger describes a model as
 it runs today, and a slot can be re-tuned or replaced. Attribution is single-model only: a run's

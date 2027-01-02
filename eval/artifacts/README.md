@@ -1035,3 +1035,78 @@ consumption the breaker exists to stop. The breaker's own defaults (threshold
 2, cooldown 60s) are product defaults, not measured claims; the avoidance
 numbers above hold for those defaults and degrade predictably with a higher
 threshold or longer cooldown.
+
+## Checks for an error, and small local models (2027-01-02)
+
+Two of the [example runs](../../docs/example-runs.md) flagged a right answer. Both goals state an
+error, and the prompt did not say how to check one. So `qwen2.5-coder:7b` made up
+`assert median([]) == ValueError` and `assert parse_duration('5x') raises ValueError`, which fail
+whatever the answer does. Only one of the eleven eval goals of August 2026 speaks of an error, so the
+measurements above could not show this.
+
+A goal that speaks of an error now adds one line to the prompt. It asks for
+`assert raises(ValueError, lambda: f(x))`, where `raises` is a helper that Volante defines. Each
+model wrote its checks once per goal and prompt, at temperature 0. The same answers then ran against
+both sets of checks in Docker. The last two columns say how many were flagged, passed, or left at
+"not enough evidence".
+
+| Checks from | Goals | Answers | 0.12.0 | Now |
+|---|---|---|---|---|
+| Four small local models | 46 that state an error | 289 right | 252 / 24 / 13 | 114 / 158 / 17 |
+| | | 225 broken | 205 / 10 / 10 | 216 / 1 / 8 |
+| | | 80 that ignore the error | 60 / 14 / 6 | 78 / 0 / 2 |
+| | 22 that state none | 70 right | 22 / 40 / 8 | 18 / 42 / 10 |
+| | | 70 broken | 68 / 0 / 2 | 67 / 0 / 3 |
+| `claude-sonnet-5-6` | 27 that state an error | 38 right | 0 / 22 / 16 | 0 / 34 / 4 |
+| | | 38 broken | 22 / 4 / 12 | 38 / 0 / 0 |
+| | | 20 that ignore the error | 0 / 18 / 2 | 20 / 0 / 0 |
+| | 12 that state none | 12 right | 0 / 9 / 3 | 0 / 9 / 3 |
+| | | 12 broken | 12 / 0 / 0 | 12 / 0 / 0 |
+
+No check from Sonnet flagged a right answer. With the old prompt it left the error out, though, and
+18 of 20 answers that ignore the error passed.
+
+Checks from a small model still flag about a third of the right answers. Of the 132 left, 59 met a
+check with a wrong expected result, 49 a name that does not exist, and 26 an error expected from a
+valid input. On goals that state an error, before and now:
+
+| Model | Right answers flagged |
+|---|---|
+| `qwen2.5-coder:7b` | 62, then 16 of 73 |
+| `llama3:8b` | 63, then 19 of 72 |
+| `mistral:7b` | 72, then 30 of 72 |
+| `phi3:mini` | 55, then 49 of 72 |
+
+Larger goals gained little: 61 of 81 right answers were flagged, and 53 still are.
+
+Two details of the change come from these runs:
+
+- The line is left out when a goal speaks of no error. When every goal had it, `qwen2.5-coder:7b`
+  wrote checks for errors that were not in the goal, and flagged all 22 right answers to the ten
+  larger goals without one. Without the line it flagged 10.
+- Small models write `ValueError` even when the goal names no error, so a name that is not in the
+  goal becomes `Exception`. A `NameError` does not count there, or an answer without the function
+  would pass.
+
+There are 68 goals. Thirty are small: the six of the example runs, and 24 that were written for this
+measurement, with their right answers, before any check was seen. The 18 of them that name an error
+count twice. The second time they say "raises an error", and an answer with an error class of its own
+is right too. The larger goals are the eleven of `EVAL_SUITE` and `DEPTH_SUITE`, and nine of those
+again with an error rule added. Their right answers are the GLM answers of January 2027 with full
+marks, and a wrapper adds the error. A broken answer has one change, most often in the error rule, or
+a first function that returns 0.
+
+Limits:
+
+- One broken answer that was flagged before passes now: `to_roman` with the checks of `phi3:mini`.
+  All its old checks failed with a `NameError`, which would have flagged any answer.
+- Sonnet wrote its checks in one conversation that held all goals, outside Volante. It saw the goals
+  without a name for the error only with the new prompt: 30 of 34 right answers passed and none was
+  flagged.
+- Of the local models, only `qwen2.5-coder:7b` got the eleven larger goals as they are.
+- Many answers share a goal, and each model wrote its checks once per goal, so these counts do not
+  give a rate for other goals.
+
+Last, the six goals of the example runs went through the CLI three times with each version, with
+`qwen2.5-coder:7b` and Docker. Each version got 7 right answers in 18 runs. 0.12.0 flagged 4 of
+them, and the new version none.

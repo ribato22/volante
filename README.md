@@ -90,9 +90,9 @@ route: selected=ollama/qwen2.5-coder:7b executed=ollama/qwen2.5-coder:7b objecti
 ```
 
 The model's comment promises `'1023 B'`, but its code returns `'1023.0 B'`. Of six goals sent to this
-model, three came back wrong. The checks showed two of them, and there were too few to judge the
-third. They also flagged two right answers, because the same model wrote the checks and got those
-wrong. Read a failed check before you act on it.
+model with Volante 0.12.0, three came back wrong. The checks showed two of them, and there were too
+few to judge the third. They also flagged two right answers, because the same model wrote the checks
+and got those wrong. That happens less often now, but read a failed check before you act on it.
 [All six runs are here in full](https://github.com/ribato22/volante/blob/main/docs/example-runs.md).
 
 ## What happens to a goal
@@ -138,9 +138,10 @@ goals, the best pick for each kind of task gained 0.018. That pick was made with
 known, and nearly all of it came from one goal. None of these goals was larger than a few files.
 
 `--verify` flagged none of 8 right answers. Of the mistakes that were put into answers on purpose, it
-found all 8 crude ones and 5 of 6 that looked like a real edit. The small model above wrote worse
-checks. [All numbers from 2026](https://github.com/ribato22/volante/blob/main/eval/artifacts/README.md)
-are published with their corrections.
+found all 8 crude ones and 5 of 6 that looked like a real edit. Small local models write worse
+checks: four of them flagged 132 of 359 right answers.
+[All of these numbers](https://github.com/ribato22/volante/blob/main/eval/artifacts/README.md) are
+published with their corrections.
 
 ## When to use something else
 
