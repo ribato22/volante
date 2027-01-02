@@ -344,6 +344,66 @@ def _done(final: str) -> RunResult:
     return RunResult(status="success", final=final, partial_artifacts={}, failed_task=None)
 
 
+class _SideBySideRuntime:
+    """Two workers whose providers send a few characters at a time, as real ones do."""
+
+    def __init__(self, *synthesis: str) -> None:
+        self.synthesis = synthesis
+
+    async def aexecute(self, goal, on_text=None, on_worker_text=None):
+        on_text("[the plan]")
+        for task, piece in [
+            ("t1", "def "),
+            ("t2", "# Te"),
+            ("t1", "f():\n  "),
+            ("t2", "xt\n"),
+            ("t1", "  pass"),
+        ]:
+            on_worker_text(task, piece)
+        for piece in self.synthesis:
+            on_text(piece)
+        return _done("".join(self.synthesis) or "def f():\n    pass")
+
+
+WORKER_LINES = "[the plan]\n[t1] def f():\n[t2] # Text\n[t1]     pass\n"
+
+
+def test_workers_side_by_side_are_shown_in_whole_lines(monkeypatch, capsys) -> None:
+    """Every piece had its own label, so the text read `[t1] def[t1]  f[t1] ():`."""
+    runtime = _SideBySideRuntime("the ", "answer")
+    monkeypatch.setattr(cli, "_build", lambda args: (Registry([]), runtime))
+
+    assert cli.main(["do it", "--orchestrate"]) == 0
+
+    assert capsys.readouterr().out.startswith(WORKER_LINES + "the answer")
+
+
+def test_the_last_line_of_a_worker_is_shown_when_no_text_follows(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cli, "_build", lambda args: (Registry([]), _SideBySideRuntime()))
+
+    assert cli.main(["do it", "--orchestrate"]) == 0
+
+    assert capsys.readouterr().out.startswith(WORKER_LINES + "\n\nFINAL:\n")
+
+
+def test_a_finished_worker_is_shown_to_its_end_before_the_next_one(monkeypatch, capsys) -> None:
+    now = [0.0]
+
+    class _OneAfterTheOther:
+        async def aexecute(self, goal, on_text=None, on_worker_text=None):
+            on_worker_text("t1", "first\nlast")
+            now[0] = 30.0
+            on_worker_text("t2", "next\n")
+            return _done("answer")
+
+    monkeypatch.setattr(cli, "monotonic", lambda: now[0])
+    monkeypatch.setattr(cli, "_build", lambda args: (Registry([]), _OneAfterTheOther()))
+
+    assert cli.main(["do it", "--orchestrate"]) == 0
+
+    assert capsys.readouterr().out.startswith("[t1] first\n[t1] last\n[t2] next\n")
+
+
 class _InterruptRuntime:
     """Emits some streamed text, then a Ctrl-C mid-run (KeyboardInterrupt)."""
 

@@ -143,11 +143,11 @@ async def demo_agentic() -> None:
 
 
 async def demo_orchestrate() -> None:
-    """Orkestrasi penuh (supervisor -> workers paralel -> synthesizer) ter-stream live:
-    fase sekuensial (planning + sintesis) via on_text, dan worker PARALEL via
-    on_worker_text yang di-prefix `[task_id]` sehingga output antar-task terurai (tak
-    bercampur). Butuh provider terkonfigurasi."""
+    """Orkestrasi penuh (supervisor -> workers paralel -> synthesizer) ter-stream live,
+    dengan tampilan yang sama dengan `volante --orchestrate`. Butuh provider terkonfigurasi."""
     from eval.run import build_providers_from_env, make_runtime_factory
+
+    from volante.cli import _aexecute
 
     try:
         registry, providers, model_id = build_providers_from_env()
@@ -159,15 +159,8 @@ async def demo_orchestrate() -> None:
     goal = "Write a short haiku about concurrency, then explain the haiku in one sentence."
     print(f"Orchestrate demo — planner/synth model={model_id}\n")
 
-    def _emit(s: str) -> None:
-        print(s, end="", flush=True)
-
-    def _emit_worker(task_id: str, s: str) -> None:
-        # Worker paralel: prefix task_id agar output antar-task terurai.
-        print(f"[{task_id}] {s}", end="", flush=True)
-
     print("(planning + workers + synthesis stream live)\n")
-    result = await runtime.aexecute(goal, on_text=_emit, on_worker_text=_emit_worker)
+    result = await _aexecute(runtime, goal, orchestrate=True, stream=True, collected=[])
     print(f"\n\nSTATUS: {result.status}")
     if result.final:
         print("\nFINAL:\n" + result.final.strip())

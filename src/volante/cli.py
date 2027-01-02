@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+from time import monotonic
 from typing import Any
 
 from volante import __version__
@@ -597,19 +598,45 @@ async def _aexecute(
     collected: list[str],
     model_ids: list[str] | None = None,
 ) -> RunResult:
-    def on_text(delta: str) -> None:  # the answer, or planning + synthesis
-        collected.append(delta)
-        sys.stdout.write(delta)
+    def show(text: str) -> None:
+        collected.append(text)
+        sys.stdout.write(text)
         sys.stdout.flush()
 
-    def on_worker(task_id: str, delta: str) -> None:  # parallel workers, labeled
-        on_text(f"[{task_id}] {delta}")
+    # Workers run side by side and send a few characters at a time. A line is held until it is
+    # complete, or until its worker has been quiet for a while: a last line has no line break.
+    held: dict[str, str] = {}
+    heard: dict[str, float] = {}
+
+    def show_line(task_id: str, line: str) -> None:
+        start = "" if not collected or collected[-1].endswith("\n") else "\n"
+        show(f"{start}[{task_id}] {line}\n")
+
+    def show_held(quiet_s: float = 0.0) -> None:
+        for task_id, line in held.items():
+            if line and monotonic() - heard[task_id] >= quiet_s:
+                show_line(task_id, line)
+                held[task_id] = ""
+
+    def on_worker(task_id: str, delta: str) -> None:
+        heard[task_id] = monotonic()
+        show_held(quiet_s=2.0)
+        *lines, held[task_id] = (held.get(task_id, "") + delta).split("\n")
+        for line in lines:
+            show_line(task_id, line)
+
+    def on_text(delta: str) -> None:  # the answer, or planning + synthesis
+        show_held()
+        show(delta)
 
     if not orchestrate:
         return await runtime.aanswer(goal, on_text if stream else None, model_ids=model_ids)
     if not stream:
         return await runtime.aexecute(goal)
-    return await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
+    try:
+        return await runtime.aexecute(goal, on_text=on_text, on_worker_text=on_worker)
+    finally:
+        show_held()
 
 
 def _handle_broken_pipe() -> int:
