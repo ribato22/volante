@@ -227,4 +227,21 @@ uv run python -m eval.run --suite wide --k 1 --max-cost-usd LEFT --json $out/glm
 
 ## Changes after the first paid run
 
-None yet.
+These were made on 2 January 2027, after the check runs and before pass 1.
+
+- **The engine is version 0.11.1.** It has the fixes described above and one more change, for workers
+  that use tools. They are now told three things: what the Docker container lacks, when one turn is
+  left, and that only their last message is passed on, not the files they wrote. The check on
+  `slugify` and trial runs on other goals had shown that models did not know this. The agentic arm
+  uses the same worker, so it is told the first two as well. Nothing else in the engine that a model
+  can notice was changed after a model had run.
+- **The check ran more than once.** In the first run, the Docker that runs the models' code could not
+  see the workers' files, so their code did not run. That was a fault of this setup, not of Volante
+  or the harness. The second run had that corrected. After the change to the engine, the check was
+  repeated until it had run once in full with the final code. That took a cap of US$0.10 instead of
+  US$0.05. No answer of these runs is used, and everything spent counts towards the budget.
+- **At most five calls are open at a time.** That is what the account allows for GLM-5.3-Flash. Pass 1
+  runs two suites side by side, and a sixth call waits until another has ended. The wait counts
+  towards the engine's time limits. The report says how long the waits were.
+- **A figure that is not defined is `null` in a result file.** It was `Infinity`, which is not valid
+  JSON. No score changes.
