@@ -44,6 +44,9 @@ class Guard:
         # Calls the Runtime's own time limit ended. Billed, but no usage came back, so they
         # are missing from spent_usd.
         self.cut_off = 0
+        # Calls that ended in an error without an HTTP status: the connection broke, perhaps
+        # after minutes of thinking. Whether they are billed is not known here.
+        self.broken = 0
         # The exact model versions that answered.
         self.reported_models: set[str] = set()
         self._registry = registry
@@ -85,24 +88,26 @@ class _Guarded:
             guard._refuse_if_stopped()
             try:
                 resp = await self._inner.stream(req, on_text)
-                guard._meter.add(self._model_id, resp.usage, cost_usd=resp.cost_usd)
-                if resp.stop_reason in _CUT_SHORT:
-                    raise ProviderError(f"answer cut short: {resp.stop_reason}", retryable=True)
             except asyncio.CancelledError:
                 guard.cut_off += 1
                 raise
             except ProviderError as exc:
-                if failure is None:
-                    failure = str(exc)
-                    guard.lost.append(failure)
-                if exc.quota_exhausted or exc.provider_unavailable or exc.candidate_unavailable:
-                    guard.stopped = str(exc)
-                wait = next(waits, None) if exc.retryable else None
-                if wait is None:
-                    raise
-                await asyncio.sleep(wait)
-                continue
-            if failure is not None:
-                guard.lost.remove(failure)
-            guard.reported_models.add(resp.model)
-            return resp
+                error = exc
+                guard.broken += exc.status is None
+            else:
+                guard._meter.add(self._model_id, resp.usage, cost_usd=resp.cost_usd)
+                if resp.stop_reason not in _CUT_SHORT:
+                    if failure is not None:
+                        guard.lost.remove(failure)
+                    guard.reported_models.add(resp.model)
+                    return resp
+                error = ProviderError(f"answer cut short: {resp.stop_reason}", retryable=True)
+            if failure is None:
+                failure = str(error)
+                guard.lost.append(failure)
+            if error.quota_exhausted or error.provider_unavailable or error.candidate_unavailable:
+                guard.stopped = str(error)
+            wait = next(waits, None) if error.retryable else None
+            if wait is None:
+                raise error
+            await asyncio.sleep(wait)

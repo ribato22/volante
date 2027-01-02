@@ -170,6 +170,19 @@ async def test_an_answer_that_is_cut_short_every_time_is_lost() -> None:
     assert len(guard.lost) == 1
 
 
+async def test_a_call_that_ended_without_usage_is_counted() -> None:
+    """A broken connection can come after minutes of paid thinking, and the bill does not show
+    here. An error with a status came before the answer."""
+    broken = ProviderError("Connection error.", retryable=True)
+    guard, provider = _guarded(_Scripted(broken, _overloaded()))
+
+    await provider.complete(_req())
+
+    assert guard.broken == 1
+    assert guard.cut_off == 0
+    assert guard.spent_usd == pytest.approx(CALL_USD)
+
+
 @pytest.mark.parametrize("stop", ["max_tokens", "sensitive", "refusal"])
 async def test_an_answer_that_the_model_ended_is_kept(stop: str) -> None:
     inner = _Scripted(stops=(stop,))

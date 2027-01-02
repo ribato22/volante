@@ -232,6 +232,9 @@ def _report(artifacts: list[dict[str, Any]]) -> str:
     """Several artifacts as one table: processes can share a suite, and rounds its repeats."""
     if len({a["planner_model_id"] for a in artifacts}) > 1:
         raise SystemExit("--report needs artifacts of one model")
+    kinds = {(a.get("suite_name"), a.get("synthesis")) for a in artifacts}
+    if len(kinds) > len({suite for suite, _ in kinds}):
+        raise SystemExit("--report needs one --synthesis in a suite: it changes what is scored")
     runs: dict[str, list[dict[str, Any]]] = {}
     for goal in (goal for a in artifacts for goal in a["result"]["per_goal"]):
         same = runs.setdefault(goal["id"], [])
@@ -246,10 +249,11 @@ def _report(artifacts: list[dict[str, Any]]) -> str:
     if all("spent_usd" in a for a in artifacts):
         lines.append(f"spent: ${sum(a['spent_usd'] for a in artifacts):.4f}, lost repeats included")
         cut_off = sum(a["calls_cut_off"] for a in artifacts)
-        if cut_off:
+        broken = sum(a.get("calls_broken", 0) for a in artifacts)
+        if cut_off + broken:
             lines.append(
-                f"NOTE: {cut_off} call(s) cut off by the engine's time limit. They are billed, "
-                "but sent no usage back, so every cost here leaves them out."
+                f"NOTE: {cut_off + broken} call(s) ended without usage: {cut_off} by the engine's "
+                f"time limit, {broken} by a broken connection. What they cost is missing here."
             )
     return "\n".join(lines)
 
@@ -427,10 +431,11 @@ async def main(argv: list[str] | None = None) -> None:
             "prices_per_1k_usd": {
                 m.id: [m.cost_per_1k_in, m.cost_per_1k_out] for m in registry.all()
             },
-            # Everything paid, void comparisons included. A call the engine's own time limit
-            # cut off is billed too, but sent no usage back, so it is only counted.
+            # Everything paid, void comparisons included. A call that the engine's time limit
+            # or a broken connection ended sent no usage back, so it is only counted.
             "spent_usd": guard.spent_usd,
             "calls_cut_off": guard.cut_off,
+            "calls_broken": guard.broken,
             "k": args.k,
             "fan_out": args.fan_out,  # None: the engine's own
             # Recorded because they change what the number MEANS: a score is only

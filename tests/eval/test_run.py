@@ -482,6 +482,20 @@ def test_repeats_that_ran_apart_read_as_one_run(capsys, tmp_path) -> None:
     assert "gave no answer in 2 run(s)" in expected
 
 
+def test_a_repeat_with_another_synthesis_is_refused(tmp_path) -> None:
+    """A goal that is run again by hand needs the flags of its suite. The score then measures
+    something else, and nothing in the table shows it."""
+    files = [tmp_path / "round.json", tmp_path / "again.json"]
+    for file, synthesis in zip(files, ("assemble", "summarize"), strict=True):
+        artifact = json.loads((ARTIFACTS / "results-wide-fair.json").read_text(encoding="utf-8"))
+        half = slice(0, 3) if synthesis == "assemble" else slice(3, 6)
+        artifact["result"]["per_goal"] = artifact["result"]["per_goal"][half]
+        file.write_text(json.dumps(artifact | {"synthesis": synthesis}), encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="one --synthesis"):
+        asyncio.run(run.main(["--report", *map(str, files)]))
+
+
 @pytest.fixture
 def paid(monkeypatch) -> FakeProvider:
     """`main` with a fake model and a fake Runtime, so that what it writes can be read."""
@@ -512,7 +526,7 @@ def test_main_keeps_every_answer_and_what_it_cost(paid, tmp_path, capsys) -> Non
     assert artifact["reported_models"] == ["m-1"]
     assert artifact["prices_per_1k_usd"] == {"m": [0.002, 0.010]}
     assert artifact["spent_usd"] == pytest.approx(0.024), "one call each for two arms"
-    assert artifact["calls_cut_off"] == 0
+    assert (artifact["calls_cut_off"], artifact["calls_broken"]) == (0, 0)
     rows = [json.loads(x) for x in (tmp_path / "r.runs.jsonl").read_text("utf-8").splitlines()]
     assert [r["arm"] for r in rows] == ["baseline", "orchestration", "agentic"]
     assert rows[0]["result"]["output"] == "an answer"
@@ -557,7 +571,7 @@ def test_the_bill_covers_every_file_and_names_what_it_misses(paid, tmp_path, cap
         files.append(tmp_path / f"{n}.json")
         asyncio.run(run.main(["--goal", goal, "--k", "1", "--json", str(files[n])]))
     artifact = json.loads(files[1].read_text(encoding="utf-8"))
-    artifact["calls_cut_off"] = 3
+    artifact |= {"calls_cut_off": 3, "calls_broken": 2}
     files[1].write_text(json.dumps(artifact), encoding="utf-8")
     capsys.readouterr()
 
@@ -565,7 +579,8 @@ def test_the_bill_covers_every_file_and_names_what_it_misses(paid, tmp_path, cap
 
     printed = capsys.readouterr().out
     assert "spent: $0.0480" in printed
-    assert "3 call(s) cut off by the engine's time limit" in printed
+    assert "5 call(s) ended without usage" in printed
+    assert "3 by the engine's time limit" in printed
 
 
 @pytest.mark.parametrize(
