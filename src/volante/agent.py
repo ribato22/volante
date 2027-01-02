@@ -4,7 +4,7 @@ import asyncio
 import json
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from volante.breaker import BREAKER, note_failure, note_success
 from volante.cost import CostMeter
@@ -49,6 +49,11 @@ def _estimate_chars(messages: list[CanonicalMessage]) -> int:
             elif isinstance(b, ToolResultBlock):
                 total += len(b.content)
     return total
+
+
+def _reasoning_chars(messages: list[CanonicalMessage]) -> int:
+    """What the model's turns carry besides their content. Claude's form has no readable size."""
+    return sum(len(str(m.native)) for m in messages if isinstance(m.native, dict))
 
 
 def _estimate_tool_spec_chars(specs: list[ToolSpec]) -> int:
@@ -129,18 +134,17 @@ class AgenticWorker:
 
         self._before_call = before_call
 
-    def _effective_char_budget(self, req: CanonicalRequest) -> int:
+    @staticmethod
+    def _context_chars(req: CanonicalRequest) -> int | None:
+        """What the model's context holds besides the answer, or None when nobody said."""
         if req.context_window is None:
-            return self.char_budget
+            return None
         if req.context_window <= req.max_tokens:
             raise ProviderError(
                 "agentic request leaves no input context after output reserve",
                 retryable=False,
             )
-        model_budget = (
-            int((req.context_window - req.max_tokens) * _CONTEXT_MARGIN) * _CHARS_PER_TOKEN
-        )
-        return min(self.char_budget, model_budget)
+        return int((req.context_window - req.max_tokens) * _CONTEXT_MARGIN) * _CHARS_PER_TOKEN
 
     async def _call_with_retry(
         self,
@@ -236,7 +240,10 @@ class AgenticWorker:
         # last turn's (call, result) so the loop can notice it is not moving.
         last_exchange: tuple[tuple[str, ...], tuple[str, ...]] | None = None
         stalls = 0
-        effective_budget = self._effective_char_budget(req)
+        context_chars = self._context_chars(req)
+        effective_budget = self.char_budget
+        if context_chars is not None:
+            effective_budget = min(effective_budget, context_chars)
         tool_spec_chars = _estimate_tool_spec_chars(specs)
 
         for i in range(self.max_iters):
@@ -246,6 +253,13 @@ class AgenticWorker:
                     f"({effective_budget} chars) at iter {i}",
                     retryable=False,
                 )
+            # Reasoning goes back while the context holds it. A small local model goes on
+            # without the oldest: its server would refuse the whole request.
+            for n, message in enumerate(messages):
+                carried = _estimate_chars(messages) + _reasoning_chars(messages) + tool_spec_chars
+                if context_chars is None or carried <= context_chars:
+                    break
+                messages[n] = replace(message, native=None)
             call = CanonicalRequest(
                 messages=messages,
                 max_tokens=req.max_tokens,

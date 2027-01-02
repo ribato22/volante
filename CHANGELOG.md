@@ -36,7 +36,8 @@ All notable changes to this project are documented here. The format is based on
   providers' documentation and were checked against a local server, not yet against their APIs.
   - In agentic tasks, Volante sends back the reasoning that GLM, Kimi and DeepSeek want returned,
     and the signature that Gemini puts on a tool call. Kimi, DeepSeek, and Gemini 3 and 4 reject
-    the next request without it, so such a task ended at its second turn.
+    the next request without it, so such a task ended at its second turn. When the context of a
+    small local model is full, the oldest reasoning is left out first.
   - Kimi K3 accepts no temperature but 1. It says so in words that Volante did not recognise, and it
     is the default `MOONSHOT_API_KEY` model, so every call to it failed.
   - An answer that is not streamed may take ten minutes. It was cut off after two, and billed.

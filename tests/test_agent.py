@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from volante.agent import _MAX_TOOL_CALLS_PER_TURN, AgenticResult, AgenticWorker
@@ -483,6 +485,55 @@ async def test_agentic_tool_results_are_trimmed_to_selected_model_context() -> N
         for block in message.content
     )
     assert total <= 272
+
+
+async def test_a_context_with_no_room_for_the_task_is_refused() -> None:
+    """One token besides the answer rounds down to no room at all, which is not "unknown"."""
+    provider = _CaptureSecondTurn()
+    req = replace(_req(), max_tokens=2_048, context_window=2_049)
+
+    with pytest.raises(_PE, match="exceeds model input budget"):
+        await AgenticWorker({"m1": provider}, CostMeter()).run(req, "m1", {})
+
+    assert provider.requests == []
+
+
+class _ThinksAtLength:
+    """Five turns with 12,000 characters of reasoning each, from a server that refuses what its
+    context does not hold."""
+
+    name = "local"
+
+    def __init__(self) -> None:
+        self.returned: list[int] = []  # how many turns came back with their reasoning
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        reasoning = [m.native["reasoning_content"] for m in req.messages if m.native]
+        if sum(map(len, reasoning)) // 4 + req.max_tokens > req.context_window:
+            raise _PE("maximum context length exceeded", retryable=False, status=400)
+        self.returned.append(len(reasoning))
+        if len(self.returned) == 5:
+            return _resp([TextBlock(text="done")], "end_turn")
+        call = ToolUseBlock(id="u1", name="run_python", input={"code": str(len(self.returned))})
+        return replace(_resp([call], "tool_use"), native={"reasoning_content": "x" * 12_000})
+
+
+@pytest.mark.parametrize(
+    ("context_window", "returned"), [(128_000, [0, 1, 2, 3, 4]), (8_192, [0, 1, 1, 1, 1])]
+)
+async def test_reasoning_goes_back_while_the_context_holds_it(
+    context_window: int, returned: list[int]
+) -> None:
+    """A small local model used to finish such a task, because its reasoning was dropped."""
+    provider = _ThinksAtLength()
+    req = replace(_req(), max_tokens=2_048, context_window=context_window)
+
+    result = await AgenticWorker({"m1": provider}, CostMeter()).run(
+        req, "m1", {"run_python": _RecordingTool()}
+    )
+
+    assert result.final_text == "done"
+    assert provider.returned == returned
 
 
 class _StuckTool:
