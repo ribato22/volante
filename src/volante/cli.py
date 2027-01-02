@@ -49,10 +49,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help=(
             "plan a task DAG, run the tasks, and synthesize — instead of answering in "
             "one call. Needed when the goal requires a TOOL LOOP (running code, reading "
-            "a file, fetching a URL), which a single call cannot do. Otherwise it is "
-            "measured at 8.8x the cost for no demonstrated gain: across 72 paired runs "
-            "the difference was -0.047 with a 95%% CI of [-0.135, +0.041], so even its "
-            "best case is bounded at about +0.04"
+            "a file, fetching a URL), which a single call cannot do. Otherwise it costs "
+            "several times as much for no demonstrated gain: 8.8x across 72 paired runs in "
+            "2026 (difference -0.047, 95%% CI [-0.135, +0.041]), and 5.5x over 19 goals with "
+            "GLM-5.3-Flash in January 2027 (+0.053, 95%% CI [-0.058, +0.163])"
         ),
     )
     parser.add_argument(

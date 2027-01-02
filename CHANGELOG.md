@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format is based on
   [the results](eval/artifacts/2027-01/README.md) hold every answer. With GLM-5.3-Flash, one call
   solved 18 of 19 goals and orchestration all 19, at 5.5 times the cost: +0.053 [95% interval -0.058
   to +0.163], so no difference was shown. With GLM-5.4, five goals were all ties at full marks, at
-  15.8 times the cost.
+  15.8 times the cost. Each goal ran once, and the goals are easy for current models.
+  `volante --help` now quotes this comparison next to the older one.
 
 ## [0.11.1] - 2027-01-02
 
