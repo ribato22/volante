@@ -84,14 +84,21 @@ DERIVE_PROMPT = (
 # Only for a goal that speaks of an error. Without it there was no way to write such a check: small
 # models made one up (`assert f(x) raises ValueError`, which is no Python), and Claude Sonnet left
 # the rule out, so an answer that broke it passed. Any other goal gets the prompt above word for
-# word, as it was measured. There this line only drew qwen2.5-coder away from checking results.
+# word, as it was measured. There this line only made small models check for errors that nobody
+# asked for, also in a goal such as "x raised to the power n" or "the mean squared error".
 _ERROR_RULE = (
     "- When the goal says that an input raises an error, write "
     "`assert raises(ValueError, lambda: f(x))` with that error and that call. `raises` is "
     "already defined.\n"
 )
-_SPEAKS_OF_AN_ERROR = re.compile(r"\braise|\bthrow|error", re.IGNORECASE)
-_EXPECTED_ERROR = re.compile(r"(?<=\braises\()[A-Za-z_][\w.]*(?=,)")
+_SPEAKS_OF_AN_ERROR = re.compile(
+    r"[A-Z]\w*(Error|Exception)\b"  # raises ValueError
+    r"|\b[Aa]n?\s+(\w+\s+)?([Ee]rror|[Ee]xception)\b"  # is an error
+    # throw error, raises StopIteration, raises when it is empty
+    r"|\b([Rr]aise|[Tt]hrow)s?\s+(error\b|exception\b|if\b|when\b|[`'\"]?[A-Z][a-z]{2})"
+)
+# The error in a check of that form. An answer's own `raises(100, 5)` is not one.
+_EXPECTED_ERROR = re.compile(r"(?<=\braises\()[A-Za-z_][\w.]*(?=, lambda\b)")
 
 # Below this many grounded assertions, the goal simply did not state enough for a
 # verdict. Reporting "passed" on one assertion is how grounding broke the property that
@@ -103,14 +110,18 @@ _MIN_GROUNDED_CHECKS = 3
 # Each assertion runs on its own so one failure cannot hide the rest, and the reason is
 # captured so a reader can see whether the CHECK or the CODE was wrong. Runs inside the
 # sandbox, which is what the sandbox is for: these assertions are model-written.
-# An answer may bring a `raises` of its own. And a name that it lacks is not "an error" the goal
-# asked for, or a missing function would pass.
+# In `_raises`, `Exception` stands for any error, and an exit is one. A name that the answer
+# lacks is not, or a missing function would pass. A generator runs only when it is read.
+# shortcut: a missing method counts as an error, because bad input can give a right answer an
+# AttributeError too. Tell them apart by the traceback once that hides a defect.
 _RUNNER = """
 import json
 def _raises(error, call):
     try:
-        call()
-    except error as caught:
+        value = call()
+        if hasattr(value, "__next__"):
+            next(value, None)
+    except (BaseException if error is Exception else error) as caught:
         if error is Exception and isinstance(caught, NameError):
             raise
         return True
@@ -120,7 +131,7 @@ _failed = []
 for _src in _ASSERTS:
     try:
         eval(compile(_src, "<check>", "exec"), globals())
-    except Exception as _exc:
+    except (Exception, SystemExit) as _exc:
         _failed.append([_src, type(_exc).__name__ + ": " + str(_exc)[:160]])
 print("VOLANTE_CHECKS " + json.dumps({"failed": _failed, "total": len(_ASSERTS)}))
 """
@@ -216,8 +227,9 @@ def parse_assertions(derived: str, goal: str) -> list[str]:
     A line that is no Python fails whatever the answer is, so it is not a check either. And where
     the goal does not name the error that a check expects, any error will do.
     """
+    named = {word.strip(".") for word in re.findall(r"[\w.]+", goal)}
     body = _EXPECTED_ERROR.sub(
-        lambda error: error[0] if error[0] in goal else "Exception", extract_python(derived)
+        lambda error: error[0] if error[0] in named else "Exception", extract_python(derived)
     )
     lines = (line.strip() for line in body.splitlines())
     return [line for line in lines if line.startswith("assert ") and syntax_error(line) is None]
@@ -246,5 +258,5 @@ def read_report(stdout: str, stderr: str, assertions: list[str]) -> CheckReport:
     return CheckReport(
         total=int(payload["total"]),
         failed=[(src, why) for src, why in payload["failed"]],
-        only_errors=all(check.startswith("assert raises(") for check in assertions),
+        only_errors=all(_EXPECTED_ERROR.search(check) for check in assertions),
     )

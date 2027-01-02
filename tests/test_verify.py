@@ -55,7 +55,11 @@ def test_a_line_that_is_not_python_is_no_check() -> None:
 
 @pytest.mark.parametrize(
     ("rule", "error"),
-    [("parse('') raises ValueError", "ValueError"), ("parse('') raises an error", "Exception")],
+    [
+        ("parse('') raises ValueError", "ValueError"),
+        ("parse('') raises an error", "Exception"),
+        ("parse('') raises EmptyValueError", "Exception"),
+    ],
 )
 def test_an_error_that_the_goal_does_not_name_can_be_any_error(rule, error) -> None:
     """Small models ask for a ValueError all the same, and a right answer may raise its own."""
@@ -158,18 +162,50 @@ def test_a_missing_function_is_not_the_error_that_was_asked_for() -> None:
 
 
 def test_the_raises_of_the_answer_is_left_alone() -> None:
-    """The goal may ask for a function of that name."""
-    answer = (
-        "def raises(text):\n    return text + '!'\n\n\ndef shout(text):\n    return raises(text)"
+    """The goal may ask for a function of that name. Its results are results."""
+    answer = "def raises(salary, pct):\n    return salary * (100 + pct) / 100"
+    checks = [f"assert raises({n}, 10) == {n * 1.1:.1f}" for n in (True, 100, 200)]
+    derived = "```python\n" + "\n".join(checks) + "\n```"
+
+    assert parse_assertions(derived, "Write raises(salary, pct).") == checks
+    assert _check(answer, *checks).all_passed
+
+
+def test_an_exit_is_an_error_too_and_does_not_end_the_checks() -> None:
+    """For "main([]) exits with an error" three of four small models expected a ValueError."""
+    answer = "import sys\n\n\ndef main(argv):\n    return argv[0] if argv else sys.exit('usage')"
+    report = _check(
+        answer,
+        "assert raises(Exception, lambda: main([]))",
+        "assert main([]) == 'a'",
+        "assert main(['a']) == 'a'",
     )
 
-    assert not _check(answer, "assert raises('a') == 'a!'", "assert shout('b') == 'b!'").failed
+    assert report.total == 3
+    assert report.failed == [("assert main([]) == 'a'", "SystemExit: usage")]
+
+
+@pytest.mark.parametrize(("limit", "failures"), [("n < 0", []), ("n < -9", ["AssertionError: "])])
+def test_a_generator_runs_before_its_error_is_looked_for(limit, failures) -> None:
+    """Calling one runs none of its code, so a right answer looked as if it raised nothing."""
+    answer = f"def down(n):\n    if {limit}:\n        raise ValueError(n)\n    yield n"
+    report = _check(answer, "assert raises(ValueError, lambda: down(-1))")
+
+    assert [why for _, why in report.failed] == failures
 
 
 # --- wired into a real Runtime ----------------------------------------------- #
 
 
-async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(8000, 1000)):
+async def _run(
+    goal: str,
+    answer: str,
+    *,
+    verify: bool,
+    sandbox=None,
+    limits=(8000, 1000),
+    derived="assert f() == 1",
+):
     """Drive a Runtime whose worker and synthesis both return `answer`."""
     from volante.cost import CostMeter
     from volante.registry import Registry
@@ -205,7 +241,7 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(80
                 self.verify_budget = req.max_tokens
                 self.verify_prompt = req.messages[0].content[0].text
             # The verification pass asks for checks, not for another answer.
-            body = "```python\nassert f() == 1\n```" if req.task_id == "__verify__" else answer
+            body = f"```python\n{derived}\n```" if req.task_id == "__verify__" else answer
             return CanonicalResponse(
                 content=[TextBlock(text=body)],
                 usage=Usage(prompt_tokens=1, completion_tokens=1),
@@ -279,16 +315,47 @@ async def test_the_checks_are_derived_within_a_usable_budget(limits, expected) -
 
 @pytest.mark.parametrize(
     ("rule", "told"),
-    [("f('') raises ValueError", True), ("f('') throws", True), ("f('a') is 1", False)],
+    [
+        ("f('') raises ValueError", True),
+        ("f('') is an error", True),
+        ("f('') gives an InvalidText exception", True),
+        ("f('') raises StopIteration", True),
+        ("Throw error if the text is empty", True),
+        ("f('a') is 1", False),
+        ("f(x, n) is x raised to the power n", False),
+        ("f(a, b) is the mean squared error", False),
+        ("f(throws) counts the throws of a die", False),
+        ("f(lines) counts the lines with 'ERROR'", False),
+    ],
 )
 async def test_only_a_goal_with_an_error_brings_up_how_to_check_one(rule, told) -> None:
     """Without that line small models made up a form, and Claude left the rule unchecked. In a
-    goal without errors it only drew qwen2.5-coder away from checking results."""
+    goal without errors it made small models check for some that nobody asked for."""
     no_sandbox = {"sandbox": lambda _workspace: None}  # running the checks is not the point
     _, provider = await _run(f"Write f. {rule}.", "x = 1", verify=True, **no_sandbox)
 
     assert f"Write f. {rule}." in provider.verify_prompt
     assert ("`assert raises(ValueError, lambda: f(x))`" in provider.verify_prompt) is told
+
+
+async def test_the_goal_decides_which_error_a_check_expects() -> None:
+    programs = []
+
+    class _Sandbox:
+        async def run(self, program):
+            programs.append(program)
+            raise RuntimeError("the program is all this test needs")
+
+    check = "assert raises(ValueError, lambda: f(''))"
+    await _run(
+        "Write f. f('') raises ValueError.",
+        "x = 1",
+        verify=True,
+        sandbox=lambda _workspace: _Sandbox(),
+        derived=check,
+    )
+
+    assert check in programs[0]
 
 
 async def test_a_derivation_failure_never_fails_the_run() -> None:
@@ -363,6 +430,8 @@ def test_checks_that_only_expect_errors_are_not_a_pass() -> None:
     assert not report.all_passed
     assert report.inconclusive
     assert report.summary().startswith("only 3 error check(s) could be grounded in the goal")
+    no_error = "assert not raises(ValueError, lambda: minutes('1:00'))"
+    assert _check(answer, *errors, no_error).inconclusive
     assert _check(answer, *errors, "assert minutes('0:00') == 0").all_passed
 
 
