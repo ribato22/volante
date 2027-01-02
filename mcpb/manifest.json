@@ -9,6 +9,7 @@
   "documentation": "https://github.com/ribato22/volante#readme",
   "repository": { "type": "git", "url": "https://github.com/ribato22/volante" },
   "license": "MIT",
+  "icon": "icon.png",
   "keywords": ["mcp", "ai-orchestration", "llm", "llm-router", "model-routing"],
   "server": {
     "type": "binary",

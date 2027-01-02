@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import struct
 import tomllib
 from pathlib import Path
 
@@ -254,6 +255,18 @@ def test_every_distribution_launch_pins_the_shipped_mcp_entrypoint() -> None:
 
     marketplace = _json(".claude-plugin/marketplace.json")
     assert marketplace["plugins"][0]["source"] == "./plugins/volante"
+
+
+def test_the_plugin_and_the_desktop_bundle_carry_the_same_icon() -> None:
+    """Anthropic's plugin directory takes a square PNG of 512 to 2048 px, under 2 MB."""
+    icon = (ROOT / "mcpb" / _json("mcpb/manifest.json")["icon"]).read_bytes()
+
+    assert icon[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", icon[16:24])
+    assert width == height
+    assert 512 <= width <= 2048
+    assert len(icon) < 2 * 1024 * 1024
+    assert (ROOT / "plugins/volante/.claude-plugin/icon.png").read_bytes() == icon
 
 
 def test_distribution_surfaces_describe_evidence_based_routing_without_overclaim() -> None:

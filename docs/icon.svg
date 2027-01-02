@@ -1,0 +1,17 @@
+<!-- mcpb/icon.png and plugins/volante/.claude-plugin/icon.png are this drawing at 512 px. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="162" y1="-94" x2="862" y2="1118">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#6d28d9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#tile)"/>
+  <g fill="none" stroke="#fff" stroke-width="98" stroke-linejoin="round">
+    <path d="M381 243.8 A322 322 0 0 0 319.3 796 H704.7 A322 322 0 0 0 643 243.8"/>
+    <path d="M211.4 422.6 L512 586 L812.6 422.6" stroke-width="92"/>
+    <path d="M512 586 V796" stroke-width="120"/>
+  </g>
+  <circle cx="512" cy="582" r="116" fill="#fff"/>
+  <path d="M407.2 233.5 A322 322 0 0 1 616.8 233.5" fill="none" stroke="#fbbf24" stroke-width="98"/>
+</svg>

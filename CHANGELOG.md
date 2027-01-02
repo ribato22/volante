@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- The Claude Code plugin and the Claude Desktop bundle have an icon. It is a steering wheel, which is
+  what the word "volante" means. The drawing is in [docs/icon.svg](docs/icon.svg).
+
 ### Changed
 - **The documentation tells you to install Volante before you add the Claude Code plugin.** The first
   start of the MCP server downloads about 50 MB, and Claude Code waits 30 seconds for a server. At
