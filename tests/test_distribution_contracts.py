@@ -330,8 +330,19 @@ def test_readme_keeps_the_marker_the_mcp_registry_looks_for() -> None:
     assert f"mcp-name: {name}" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
+def test_the_readme_loads_its_pictures_from_main() -> None:
+    """PyPI shows this page too. It has no such files, and a github.com address is no picture."""
+    main = "https://raw.githubusercontent.com/ribato22/volante/main/"
+    pictures = re.findall(
+        r'\bsrc(?:set)?="([^"]*)"', (ROOT / "README.md").read_text(encoding="utf-8")
+    )
+    assert pictures
+    for address in pictures:
+        assert address.startswith(main), address
+        assert (ROOT / address.removeprefix(main)).is_file(), address
+
+
 REPO_URL = "https://github.com/ribato22/volante"
-RAW_URL = "https://raw.githubusercontent.com/ribato22/volante"
 
 
 def _anchors(page: Path) -> set[str]:
@@ -359,10 +370,8 @@ def _anchors(page: Path) -> set[str]:
 )
 def test_links_into_this_repository_lead_somewhere(name: str) -> None:
     page = ROOT / name
-    # The pictures in the README have a raw address, because only that one serves an image.
-    text = page.read_text(encoding="utf-8").replace(RAW_URL, f"{REPO_URL}/blob")
     links = re.findall(
-        rf"(?:(?<=\]\()|(?<=src=\")|(?<=srcset=\"))[^)\s\"]+|{re.escape(REPO_URL)}[^)\s\"]*", text
+        rf"(?<=\]\()[^)\s]+|{re.escape(REPO_URL)}[^)\s\"]*", page.read_text(encoding="utf-8")
     )
     broken = []
     for link in links:

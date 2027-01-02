@@ -7,8 +7,8 @@ Start with the top-level [README](../README.md). Two pages here are for users:
 - [example-runs.md](example-runs.md): seven complete runs with a small local model, mistakes
   included.
 
-[images/](images/) has the pictures of the README. The PyPI pages of past releases load them from
-`main` too, so a picture that changes keeps its name, and none is removed.
+[images/](images/) has the pictures of the README. The PyPI page of a release keeps loading them from
+`main`, so a picture that changes keeps its name, and none is removed.
 
 The other files are **internal design and build records**.
 

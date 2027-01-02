@@ -27,7 +27,7 @@ If that model is down or out of quota, the next one answers.
 
 - Your own models in one place: a Claude or ChatGPT plan, API keys, or Ollama on your computer.
 - The reason for every choice: `--json` lists each model with its score, or why it was ruled out.
-- A check on the answer: `--verify` turns your goal into checks and runs the answer against them.
+- A check on Python code: `--verify` turns your goal into checks and runs the answer against them.
 - The cost of every answer, with cash and plan credit counted apart.
 - No account and no server in between: your goal goes straight to the models you set up.
 - The same tool in a terminal, in Claude Code and other MCP clients, and from Python.
@@ -35,8 +35,8 @@ If that model is down or out of quota, the next one answers.
 ## Get started
 
 You need [uv](https://docs.astral.sh/uv/), which installs Volante together with a Python that suits
-it. The second line connects Claude Code (in PowerShell: `$env:CLAUDE_CODE_ENABLED = "1"`). The next
-section has the other models.
+it. The second line connects Claude Code (in PowerShell: `$env:CLAUDE_CODE_ENABLED = "1"`). The third
+sends a goal, which is anything you would ask a model.
 
 ```bash
 uv tool install --python 3.12 "volante[mcp]"
@@ -44,9 +44,9 @@ export CLAUDE_CODE_ENABLED=1    # use the Claude Code that you are logged in to
 volante "Write a Python function that removes duplicates from a list and keeps the order"
 ```
 
-Below the answer you see which model gave it and what it cost: `billed_usd` is the cash you spent,
-`credit_usd` the value of what your plan covered. In this line from
-[a real run](https://github.com/ribato22/volante/blob/main/docs/example-runs.md#when-the-first-model-is-down),
+Below the answer you see which model gave it and what it cost. `billed_usd` is the cash you spent,
+and `credit_usd` the value of what your Claude plan covered. Codex reports no cost, so a ChatGPT
+plan counts as 0. In [this run](https://github.com/ribato22/volante/blob/main/docs/example-runs.md#when-the-first-model-is-down),
 the first choice was down and a model in Ollama answered:
 
 ```text
@@ -68,8 +68,8 @@ Set these environment variables for every model you have. With only one, there i
 
 If the API in the last row costs money, also set `OPENAI_COMPAT_COST_IN` and
 `OPENAI_COMPAT_COST_OUT`, in dollars per 1,000 tokens. Without them, Volante counts it as free.
-[`.env.example`](https://github.com/ribato22/volante/blob/main/.env.example) lists every setting,
-also for a second API. Volante does not load a `.env` file itself.
+[`.env.example`](https://github.com/ribato22/volante/blob/main/.env.example) has more settings, also
+for a second API. Volante does not load a `.env` file itself.
 
 > [!IMPORTANT]
 > With a plan, Volante starts the `claude` or `codex` that you logged in to, and never sees the
@@ -77,20 +77,29 @@ also for a second API. Volante does not load a `.env` file itself.
 > [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) do not let you serve
 > other people through your plan.
 
+## How a model is picked
+
+1. Models that cannot take the goal are left out, for example because it is too long for them.
+2. The others are ranked by tier, limits, declared strengths and your own measurements, if any.
+3. The first one answers, in one call. If it is down, out of quota, too slow or cut off, the next one
+   gets the goal. That can be an API that costs money.
+4. When Python in the answer does not parse, the same model sees the faulty line and tries once more.
+
 ## Everyday commands
 
 ```bash
-volante --verify "goal"         # check the answer too, for one more call
+volante --verify "goal"         # check the Python in the answer, for one more call
 volante --prefer cheap "goal"   # the cheapest model first; also: local, cash_protect_quota
 volante --model ID "goal"       # ask only this model
 volante --json "goal"           # the answer, every model's score and the reasons
-volante --orchestrate "goal"    # split the goal up for several models
+volante --orchestrate "goal"    # split the goal into tasks for several models
 volante --list-models           # what Volante found, without calling a model
 volante --usage                 # your past runs and what they cost
 ```
 
-`--orchestrate` costs several times as much. It is also the only way to give a model Volante's own
-tools: running code in Docker, and reading files or fetching pages where you allow it.
+`--orchestrate` costs several times as much as one call. Models on an Anthropic or Kimi API key then
+also get Volante's own tools: running code in Docker, and reading files or fetching pages where you
+allow it. `--prefer cash_protect_quota` spends API money before the quota of your plan.
 
 ## In Claude Code and other MCP clients
 
@@ -102,8 +111,8 @@ the download is about 50 MB, and Claude Code gives a server only 30 seconds to s
 /plugin install volante@volante
 ```
 
-Set the variables for your models before you start Claude Code. Most other clients have an `env`
-field for them, and start Volante with this command. The full documentation has
+Set the variables for your models before you start Claude Code. Other clients start Volante with the
+command below, and most have an `env` field for the variables. The full documentation has
 [the settings for Cursor, VS Code, Codex, Gemini CLI and Claude Desktop](https://github.com/ribato22/volante/blob/main/docs/engine.md#in-your-ide-vscode--mcp).
 
 ```bash
@@ -112,9 +121,9 @@ uvx --python 3.12 --from "volante[mcp]==0.12.2" volante-mcp
 
 ## Check an answer
 
-With `--verify`, a model turns your goal into checks, and Volante runs the answer against them in
-Docker. That takes one more call. This is a real run with `qwen2.5-coder:7b`, a small free model.
-Most of the answer is left out here.
+With `--verify`, a model turns the rules and examples in your goal into checks, and Volante runs the
+Python in the answer against them in Docker. That takes one more call. If you have an API key or
+Ollama, it goes there. This is a real run with `qwen2.5-coder:7b`, a small free model:
 
 ```console
 $ volante --verify "Write human_size(n) in Python: human_size(0) is '0 B', human_size(1023) is
@@ -127,26 +136,18 @@ checks: 3/4 derived checks passed
 ```
 
 The model's comment promises `'1023 B'`, but its code returns `'1023.0 B'`. In
-[six such runs](https://github.com/ribato22/volante/blob/main/docs/example-runs.md), the checks
-showed two of the three wrong answers. They also flagged two right ones, because the same model wrote
-the checks. That happens less often now, but read a failed check before you act on it.
-
-## How a model is picked
-
-1. Models that cannot take the goal are left out, for example because it is too long for them.
-2. The others are ranked by tier, limits and declared strengths, or by your own measurements.
-3. The first one answers, in one call. If it is down, out of quota, too slow or cut off, the next one
-   gets the goal.
-4. When Python in the answer does not parse, the same model sees the faulty line and tries once more.
+[six such runs](https://github.com/ribato22/volante/blob/main/docs/example-runs.md) with 0.12.0, the
+checks showed two of the three wrong answers. They also flagged two right ones, because the model got
+those checks wrong. That is rarer since 0.12.1, but read a failed check before you act on it.
 
 ## What was measured
 
 | Question | Result so far |
 |---|---|
-| Do several models together beat one call? | Not shown. In [January 2027](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md), GLM-5.3-Flash solved 18 of 19 coding goals in one call and all 19 with `--orchestrate`, at 5.5 times the cost. That difference is within the noise, so one call is the default. |
+| Does splitting a goal into tasks beat one call? | Not shown. In [January 2027](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md), GLM-5.3-Flash solved 18 of 19 coding goals in one call and all 19 with `--orchestrate`, at 5.5 times the cost. In 72 paired runs of 2026, splitting scored lower, at 8.8 times the cost. Both differences are within the noise, so one call is the default. |
 | Does the price tell you which model to ask? | No. In 2026, gpt-4o-mini was ahead of gpt-4o on nine easier goals, at a seventeenth of the price. On one hard goal it was far behind: it scored 0.497 out of 1, and gpt-4o 0.958. |
-| Does Volante's choice beat always asking your best model? | Not shown. With three models and 12 goals, the best pick for each kind of task gained 0.018 out of 1, and that pick was made with the scores already known. |
-| Does `--verify` find mistakes? | It found all 8 crude mistakes that were put into answers on purpose, and 5 of 6 that looked like a real edit. It flagged none of 8 right answers. Small local models write worse checks: four of them flagged 132 of 359 right answers. |
+| Does Volante's choice beat always asking your best model? | Not shown. With three models and 12 goals, the best pick for each kind of task gained 0.018 out of 1. Nearly all of that came from one goal, and the pick was made with the scores already known. |
+| Does `--verify` find mistakes in Python? | It found all 8 crude mistakes that were put into answers on purpose, and 5 of 6 that looked like a real edit. It flagged none of 8 right answers. Small local models write worse checks: four of them flagged 132 of 359 right answers. |
 
 None of these goals was larger than a few files. All numbers, with their corrections, are in
 [eval/artifacts](https://github.com/ribato22/volante/blob/main/eval/artifacts/README.md).
@@ -166,8 +167,7 @@ None of these goals was larger than a few files. All numbers, with their correct
 - Codex runs commands of its own and can read every file that you can read. Volante starts Claude
   Code with its tools switched off.
 - The provider of the model receives your goal as you typed it. Leave out passwords and keys.
-- [SECURITY.md](https://github.com/ribato22/volante/blob/main/SECURITY.md) has the details and tells
-  you how to report a problem.
+- [SECURITY.md](https://github.com/ribato22/volante/blob/main/SECURITY.md) has the details and tells you how to report a problem.
 
 ## From Python
 

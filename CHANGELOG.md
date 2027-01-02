@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format is based on
 - **The README opens with a picture of what Volante does.** A goal goes to a model that is out of
   quota, and the next one answers. Three lines of code lead to a first answer, the everyday commands
   are in one block, and what was measured is a table of four questions.
+- The README now says three things that it left out. `--verify` checks Python only. A ChatGPT plan
+  counts as 0 in `credit_usd`, because Codex reports no cost. And when a model is down, the next one
+  can be an API that costs money.
 
 ## [0.12.2] - 2027-01-03
 
