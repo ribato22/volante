@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.1] - 2027-01-02
+
+**The MCP server starts on computers with an older default Python, and `--verify` can check an
+error that the goal states.**
+
 ### Changed
 - **The README is short.** It had 1,041 lines, and the first command stood on line 174. Now it says in
   fewer than 200 what Volante is for, how to start, what was measured, and when to use something else.

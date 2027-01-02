@@ -7,17 +7,17 @@
     "url": "https://github.com/ribato22/volante",
     "source": "github"
   },
-  "version": "0.12.0",
+  "version": "0.12.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "volante",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         { "type": "named", "name": "--python", "value": "3.12" },
-        { "type": "named", "name": "--from", "value": "volante[mcp]==0.12.0" },
+        { "type": "named", "name": "--from", "value": "volante[mcp]==0.12.1" },
         { "type": "positional", "value": "volante-mcp" }
       ],
       "transport": { "type": "stdio" },

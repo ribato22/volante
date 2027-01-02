@@ -1050,7 +1050,7 @@ model wrote its checks once per goal and prompt, at temperature 0. The same answ
 both sets of checks in Docker. The last two columns say how many were flagged, passed, or left at
 "not enough evidence". Two answers with the same code count once.
 
-| Checks from | Goals | Answers | 0.12.0 | Now |
+| Checks from | Goals | Answers | 0.12.0 | 0.12.1 |
 |---|---|---|---|---|
 | Four small local models | 46 that state an error | 289 right | 252 / 24 / 13 | 114 / 158 / 17 |
 | | | 225 broken | 205 / 10 / 10 | 216 / 1 / 8 |
