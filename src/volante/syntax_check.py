@@ -49,7 +49,7 @@ def _tag(fence: re.Match[str]) -> str:
     return (fence[3].lower().split() or [""])[0]
 
 
-def _syntax_error(source: str) -> SyntaxError | None:
+def syntax_error(source: str) -> SyntaxError | None:
     """Why ``source`` is not Python. None when it is, and when the parser gives up on it."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # Python would print them on the user's terminal
@@ -78,13 +78,13 @@ def _python_blocks(answer: str) -> Iterator[tuple[str, SyntaxError | None]]:
         )
         done = next(closing, len(answer))
         source = textwrap.dedent(answer[start:done])
-        error = _syntax_error(source)
+        error = syntax_error(source)
         if error is not None and "triple-quoted" in error.msg:
             # A string is still open, so that fence was part of it. The block is fine if it
             # parses up to a later one.
             for other in later:
                 whole = textwrap.dedent(answer[start : other.start()])
-                if _syntax_error(whole) is None:
+                if syntax_error(whole) is None:
                     source, error, done = whole, None, other.start()
                     break
         yield source, error

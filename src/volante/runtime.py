@@ -1107,9 +1107,9 @@ class Runtime:
         """
         from volante.types import CanonicalRequest, text
         from volante.verify import (
-            DERIVE_PROMPT,
             CheckReport,
             build_program,
+            derive_prompt,
             extract_python,
             parse_assertions,
             read_report,
@@ -1126,7 +1126,7 @@ class Runtime:
             resp = await asyncio.wait_for(
                 self.supervisor._provider.complete(
                     CanonicalRequest(
-                        messages=[text("user", DERIVE_PROMPT.format(goal=goal))],
+                        messages=[text("user", derive_prompt(goal))],
                         max_tokens=min(
                             PHASE_MAX_OUTPUT_TOKENS,
                             model.max_output_tokens,
@@ -1141,7 +1141,7 @@ class Runtime:
             )
             derived = _text_of(resp.content)
             self.cost_meter.add(self.supervisor._model_id, resp.usage, cost_usd=resp.cost_usd)
-            assertions = parse_assertions(derived)
+            assertions = parse_assertions(derived, goal)
             if not assertions:
                 return CheckReport()
             result = await sandbox.run(build_program(extract_python(answer), assertions))

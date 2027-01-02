@@ -17,7 +17,8 @@ WHAT IT DOES NOT DO, and the measurements are the reason:
 * It does not gate. 10 of those 22 runs were false POSITIVES — correct answers whose
   derived checks failed — and the failing fraction does not separate the cases
   (a wrong answer failed 25% of its checks; a perfect one failed 17%). The prompt below
-  brought that to 0 of 8, which is too small a sample to gate on.
+  brought that to 0 of 8, which is too small a sample to gate on. With checks from four
+  small local models it is 132 of 359.
 * It does not repair. Handing the failures back for one repair pass produced 0
   improvements in 16 attempts and 3 regressions, one of them 1.000 -> 0.000: a working
   module rewritten into a broken one on the strength of a single wrong assertion.
@@ -40,6 +41,8 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+
+from volante.syntax_check import syntax_error
 
 _PY_OPEN = re.compile(r"```[^\S\r\n]*python[^\S\r\n]*\r?\n", re.IGNORECASE)
 # A close must start its own line; a ``` mid-line is part of the text.
@@ -71,11 +74,24 @@ DERIVE_PROMPT = (
     "transformations. If you would have to work it out, skip it.\n"
     "- Every name you use must be a function the goal names. No loop variables, no "
     "helpers, no placeholders.\n"
+    "{errors}"
     "- Assume the functions are already defined in scope. No imports, no definitions, "
     "no prose.\n\n"
     "An assertion you had to calculate is worse than one you did not write.\n\n"
     "GOAL:\n{goal}"
 )
+
+# Only for a goal that speaks of an error. Without it there was no way to write such a check: small
+# models made one up (`assert f(x) raises ValueError`, which is no Python), and Claude Sonnet left
+# the rule out, so an answer that broke it passed. Any other goal gets the prompt above word for
+# word, as it was measured. There this line only drew qwen2.5-coder away from checking results.
+_ERROR_RULE = (
+    "- When the goal says that an input raises an error, write "
+    "`assert raises(ValueError, lambda: f(x))` with that error and that call. `raises` is "
+    "already defined.\n"
+)
+_SPEAKS_OF_AN_ERROR = re.compile(r"\braise|\bthrow|error", re.IGNORECASE)
+_EXPECTED_ERROR = re.compile(r"(?<=\braises\()[A-Za-z_][\w.]*(?=,)")
 
 # Below this many grounded assertions, the goal simply did not state enough for a
 # verdict. Reporting "passed" on one assertion is how grounding broke the property that
@@ -87,8 +103,19 @@ _MIN_GROUNDED_CHECKS = 3
 # Each assertion runs on its own so one failure cannot hide the rest, and the reason is
 # captured so a reader can see whether the CHECK or the CODE was wrong. Runs inside the
 # sandbox, which is what the sandbox is for: these assertions are model-written.
+# An answer may bring a `raises` of its own. And a name that it lacks is not "an error" the goal
+# asked for, or a missing function would pass.
 _RUNNER = """
 import json
+def _raises(error, call):
+    try:
+        call()
+    except error as caught:
+        if error is Exception and isinstance(caught, NameError):
+            raise
+        return True
+    return False
+globals().setdefault("raises", _raises)
 _failed = []
 for _src in _ASSERTS:
     try:
@@ -108,20 +135,25 @@ class CheckReport:
     total: int = 0
     failed: list[tuple[str, str]] = field(default_factory=list)
     error: str | None = None
+    only_errors: bool = False  # every check expects an error, so none looked at a result
 
     @property
     def ran(self) -> bool:
         return self.total > 0 or self.error is not None
 
     @property
+    def _enough(self) -> bool:
+        return self.total >= _MIN_GROUNDED_CHECKS and not self.only_errors
+
+    @property
     def inconclusive(self) -> bool:
         """Too few grounded checks to say anything. NOT a pass."""
-        return self.error is None and not self.failed and 0 < self.total < _MIN_GROUNDED_CHECKS
+        return self.error is None and not self.failed and self.total > 0 and not self._enough
 
     @property
     def all_passed(self) -> bool:
         """Every check passed AND there were enough of them to mean it."""
-        return self.total >= _MIN_GROUNDED_CHECKS and not self.failed and self.error is None
+        return self._enough and not self.failed and self.error is None
 
     def summary(self) -> str:
         if self.error is not None:
@@ -132,8 +164,9 @@ class CheckReport:
                 "or the model wrote no check from it"
             )
         if self.inconclusive:
+            kind = "error check(s)" if self.only_errors else "check(s)"
             return (
-                f"only {self.total} check(s) could be grounded in the goal — not enough "
+                f"only {self.total} {kind} could be grounded in the goal — not enough "
                 "to verify; state an expected result and it can be checked"
             )
         if not self.failed:
@@ -171,10 +204,23 @@ def extract_python(answer: str) -> str:
     return first if first is not None else body
 
 
-def parse_assertions(derived: str) -> list[str]:
-    """The `assert` lines out of a derivation, ignoring whatever else it wrote."""
-    body = extract_python(derived)
-    return [line.strip() for line in body.splitlines() if line.strip().startswith("assert ")]
+def derive_prompt(goal: str) -> str:
+    """What to ask the model that writes the checks."""
+    errors = _ERROR_RULE if _SPEAKS_OF_AN_ERROR.search(goal) else ""
+    return DERIVE_PROMPT.format(errors=errors, goal=goal)
+
+
+def parse_assertions(derived: str, goal: str) -> list[str]:
+    """The `assert` lines out of a derivation, ignoring whatever else it wrote.
+
+    A line that is no Python fails whatever the answer is, so it is not a check either. And where
+    the goal does not name the error that a check expects, any error will do.
+    """
+    body = _EXPECTED_ERROR.sub(
+        lambda error: error[0] if error[0] in goal else "Exception", extract_python(derived)
+    )
+    lines = (line.strip() for line in body.splitlines())
+    return [line for line in lines if line.startswith("assert ") and syntax_error(line) is None]
 
 
 def build_program(solution: str, assertions: list[str]) -> str:
@@ -200,4 +246,5 @@ def read_report(stdout: str, stderr: str, assertions: list[str]) -> CheckReport:
     return CheckReport(
         total=int(payload["total"]),
         failed=[(src, why) for src, why in payload["failed"]],
+        only_errors=all(check.startswith("assert raises(") for check in assertions),
     )

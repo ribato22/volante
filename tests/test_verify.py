@@ -8,6 +8,9 @@ not import is reported as a FAILURE and not as "nothing failed".
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pytest
 
 from volante.projector import PHASE_MAX_OUTPUT_TOKENS
@@ -29,9 +32,37 @@ def test_assertions_are_taken_from_the_derivation_and_nothing_else() -> None:
         "assert slug('a') == 'a'\n"
         "```\n"
     )
-    assert parse_assertions(derived) == [
+    assert parse_assertions(derived, "write slug") == [
         "assert slug('Hi There') == 'hi-there'",
         "assert slug('a') == 'a'",
+    ]
+
+
+def test_a_line_that_is_not_python_is_no_check() -> None:
+    """It fails for a right and for a wrong answer alike, so it says nothing about either.
+
+    Small models wrote both of these in January 2027: an error in words, and a lost bracket.
+    """
+    derived = (
+        "```python\n"
+        "assert parse('45s') == 45\n"
+        "assert parse('5x') raises ValueError\n"
+        "assert flatten({'a': {'b': 1}} == {'a.b': 1}\n"
+        "```\n"
+    )
+    assert parse_assertions(derived, "write parse") == ["assert parse('45s') == 45"]
+
+
+@pytest.mark.parametrize(
+    ("rule", "error"),
+    [("parse('') raises ValueError", "ValueError"), ("parse('') raises an error", "Exception")],
+)
+def test_an_error_that_the_goal_does_not_name_can_be_any_error(rule, error) -> None:
+    """Small models ask for a ValueError all the same, and a right answer may raise its own."""
+    derived = "```python\nassert raises(ValueError, lambda: parse(''))\n```"
+
+    assert parse_assertions(derived, f"Write parse. {rule}.") == [
+        f"assert raises({error}, lambda: parse(''))"
     ]
 
 
@@ -94,6 +125,47 @@ def test_the_program_runs_the_answer_before_its_checks() -> None:
     assert "assert f() == 1" in program
 
 
+def _check(answer: str, *checks: str) -> CheckReport:
+    """What the program reports when this Python runs it. The sandbox adds only isolation."""
+    program = build_program(answer, list(checks))
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", program], capture_output=True, text=True, timeout=60
+    )
+    return read_report(done.stdout, done.stderr, list(checks))
+
+
+@pytest.mark.parametrize(
+    ("body", "failures"),
+    [
+        ("raise ValueError(text)", []),
+        ("return None", ["AssertionError: "]),
+        ("raise KeyError(text)", ["KeyError: ''"]),
+        ("return undefined", ["NameError: name 'undefined' is not defined"]),
+    ],
+    ids=["as the goal says", "the rule was forgotten", "another error", "a crash"],
+)
+def test_a_check_can_say_that_an_input_raises(body, failures) -> None:
+    report = _check(f"def parse(text):\n    {body}", "assert raises(ValueError, lambda: parse(''))")
+
+    assert report.total == 1
+    assert [why for _, why in report.failed] == failures
+
+
+def test_a_missing_function_is_not_the_error_that_was_asked_for() -> None:
+    report = _check("def other(): ...", "assert raises(Exception, lambda: parse(''))")
+
+    assert [why for _, why in report.failed] == ["NameError: name 'parse' is not defined"]
+
+
+def test_the_raises_of_the_answer_is_left_alone() -> None:
+    """The goal may ask for a function of that name."""
+    answer = (
+        "def raises(text):\n    return text + '!'\n\n\ndef shout(text):\n    return raises(text)"
+    )
+
+    assert not _check(answer, "assert raises('a') == 'a!'", "assert shout('b') == 'b!'").failed
+
+
 # --- wired into a real Runtime ----------------------------------------------- #
 
 
@@ -123,6 +195,7 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(80
         def __init__(self):
             self.calls = 0
             self.verify_budget = None
+            self.verify_prompt = ""
 
         async def complete(self, req):
             from volante.types import CanonicalResponse, TextBlock, Usage
@@ -130,6 +203,7 @@ async def _run(goal: str, answer: str, *, verify: bool, sandbox=None, limits=(80
             self.calls += 1
             if req.task_id == "__verify__":
                 self.verify_budget = req.max_tokens
+                self.verify_prompt = req.messages[0].content[0].text
             # The verification pass asks for checks, not for another answer.
             body = "```python\nassert f() == 1\n```" if req.task_id == "__verify__" else answer
             return CanonicalResponse(
@@ -203,6 +277,20 @@ async def test_the_checks_are_derived_within_a_usable_budget(limits, expected) -
     assert provider.verify_budget == expected
 
 
+@pytest.mark.parametrize(
+    ("rule", "told"),
+    [("f('') raises ValueError", True), ("f('') throws", True), ("f('a') is 1", False)],
+)
+async def test_only_a_goal_with_an_error_brings_up_how_to_check_one(rule, told) -> None:
+    """Without that line small models made up a form, and Claude left the rule unchecked. In a
+    goal without errors it only drew qwen2.5-coder away from checking results."""
+    no_sandbox = {"sandbox": lambda _workspace: None}  # running the checks is not the point
+    _, provider = await _run(f"Write f. {rule}.", "x = 1", verify=True, **no_sandbox)
+
+    assert f"Write f. {rule}." in provider.verify_prompt
+    assert ("`assert raises(ValueError, lambda: f(x))`" in provider.verify_prompt) is told
+
+
 async def test_a_derivation_failure_never_fails_the_run() -> None:
     """A detector that can break a good run is worse than no detector.
 
@@ -260,6 +348,22 @@ def test_a_single_grounded_check_is_not_a_pass() -> None:
     assert not report.all_passed
     assert report.inconclusive
     assert "not enough to verify" in report.summary()
+
+
+def test_checks_that_only_expect_errors_are_not_a_pass() -> None:
+    """An answer that rejects bad input and returns 0 for everything else passes them all.
+
+    For a goal without a worked example, qwen2.5-coder wrote three of these and nothing more.
+    """
+    answer = "def minutes(text):\n    if ':' not in text:\n        raise ValueError\n    return 0"
+    errors = [f"assert raises(ValueError, lambda: minutes({bad!r}))" for bad in ("", "x", "5")]
+    report = _check(answer, *errors)
+
+    assert not report.failed
+    assert not report.all_passed
+    assert report.inconclusive
+    assert report.summary().startswith("only 3 error check(s) could be grounded in the goal")
+    assert _check(answer, *errors, "assert minutes('0:00') == 0").all_passed
 
 
 def test_enough_grounded_checks_passing_is_a_pass() -> None:
