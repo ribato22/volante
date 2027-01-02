@@ -1,49 +1,61 @@
-# Volante
+<div align="center">
 
-[![CI](https://github.com/ribato22/volante/actions/workflows/ci.yml/badge.svg)](https://github.com/ribato22/volante/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/volante.svg)](https://pypi.org/project/volante/)
-[![Python 3.11.10+](https://img.shields.io/badge/python-3.11.10%2B-blue.svg)](https://pypi.org/project/volante/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/ribato22/volante/blob/main/LICENSE)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-8b5cf6.svg)](https://registry.modelcontextprotocol.io)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ribato22/volante/main/docs/images/logo-dark.svg">
+  <img alt="Volante" src="https://raw.githubusercontent.com/ribato22/volante/main/docs/images/logo-light.svg" height="56">
+</picture>
 
-**One command for all the AI models you have.** Volante picks one of them for each goal, sends the
-goal there, and can tell you why it picked that one. If that model is down or out of quota, the next
-one answers. On request, Volante also runs the answer against checks taken from your goal.
+### One command for all the AI models you have.
 
-You can use it in a terminal, in Claude Code and other MCP clients, and from Python. The models are
-your own: a Claude or ChatGPT plan, API keys, or Ollama on your computer. Volante has no account and
-no server of its own, so your goal goes straight to the models you set up.
+Volante picks one of them for each goal and can tell you why it picked that one.<br>
+If that model is down or out of quota, the next one answers.
 
-## Install
+[![CI](https://img.shields.io/github/actions/workflow/status/ribato22/volante/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/ribato22/volante/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/volante?style=flat-square&label=PyPI&color=6d28d9)](https://pypi.org/project/volante/)
+[![Python 3.11.10+](https://img.shields.io/badge/Python-3.11.10%2B-6d28d9?style=flat-square)](https://pypi.org/project/volante/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6d28d9?style=flat-square)](https://github.com/ribato22/volante/blob/main/LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-listed-6d28d9?style=flat-square)](https://registry.modelcontextprotocol.io)
 
-[uv](https://docs.astral.sh/uv/) installs Volante together with a Python that suits it:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ribato22/volante/main/docs/images/steering-dark.svg">
+  <img alt="Your goal goes to your Claude plan, which is out of quota. Volante turns to the next model, your ChatGPT plan, and that one answers. An API key and Ollama are next in line." src="https://raw.githubusercontent.com/ribato22/volante/main/docs/images/steering-light.svg" width="600">
+</picture>
+
+</div>
+
+## What you get
+
+- Your own models in one place: a Claude or ChatGPT plan, API keys, or Ollama on your computer.
+- The reason for every choice: `--json` lists each model with its score, or why it was ruled out.
+- A check on the answer: `--verify` turns your goal into checks and runs the answer against them.
+- The cost of every answer, with cash and plan credit counted apart.
+- No account and no server in between: your goal goes straight to the models you set up.
+- The same tool in a terminal, in Claude Code and other MCP clients, and from Python.
+
+## Get started
+
+You need [uv](https://docs.astral.sh/uv/), which installs Volante together with a Python that suits
+it. The second line connects Claude Code (in PowerShell: `$env:CLAUDE_CODE_ENABLED = "1"`). The next
+section has the other models.
 
 ```bash
 uv tool install --python 3.12 "volante[mcp]"
+export CLAUDE_CODE_ENABLED=1    # use the Claude Code that you are logged in to
+volante "Write a Python function that removes duplicates from a list and keeps the order"
 ```
 
-`pip install volante` works in an environment with Python 3.11.10 or newer. On an older one, pip stops
-with `No matching distribution found for volante`.
-
-For Claude Code there is also a plugin. It adds the command `/volante:run`. Run the uv command above
-first: the download is about 50 MB, and Claude Code gives a server only 30 seconds to start.
+Below the answer you see which model gave it and what it cost: `billed_usd` is the cash you spent,
+`credit_usd` the value of what your plan covered. In this line from
+[a real run](https://github.com/ribato22/volante/blob/main/docs/example-runs.md#when-the-first-model-is-down),
+the first choice was down and a model in Ollama answered:
 
 ```text
-/plugin marketplace add ribato22/volante
-/plugin install volante@volante
-```
-
-Other MCP clients start Volante with the command below. The full documentation has
-[the settings for Cursor, VS Code, Codex, Gemini CLI and Claude Desktop](https://github.com/ribato22/volante/blob/main/docs/engine.md#in-your-ide-vscode--mcp).
-
-```bash
-uvx --python 3.12 --from "volante[mcp]==0.12.2" volante-mcp
+route: selected=openai-compat/paid-model executed=ollama/qwen2.5-coder:7b objective=quality score=86.27
 ```
 
 ## Connect your models
 
-Volante reads environment variables. Set them for every model you have: with only one, there is
-nothing to choose.
+Set these environment variables for every model you have. With only one, there is nothing to choose.
 
 | You have | Set |
 |---|---|
@@ -56,28 +68,53 @@ nothing to choose.
 
 If the API in the last row costs money, also set `OPENAI_COMPAT_COST_IN` and
 `OPENAI_COMPAT_COST_OUT`, in dollars per 1,000 tokens. Without them, Volante counts it as free.
-
-In PowerShell, write `$env:CLAUDE_CODE_ENABLED = "1"`. For the plugin, set them before you start
-Claude Code. Most other MCP clients have an `env` field for them.
-
-`volante --list-models` shows what Volante found, without calling a model.
 [`.env.example`](https://github.com/ribato22/volante/blob/main/.env.example) lists every setting,
 also for a second API. Volante does not load a `.env` file itself.
 
-With a plan, Volante starts the `claude` or `codex` that you logged in to, and never sees the login.
-Such a run uses up the same limits as your normal sessions. Keep it to your own work:
-[Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) do not let you serve other
-people through your plan.
+> [!IMPORTANT]
+> With a plan, Volante starts the `claude` or `codex` that you logged in to, and never sees the
+> login. Such a run uses up the same limits as your normal sessions. Keep it to your own work:
+> [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) do not let you serve
+> other people through your plan.
 
-## Ask something
+## Everyday commands
 
 ```bash
-volante "Write a Python function that removes duplicates from a list and keeps the order"
+volante --verify "goal"         # check the answer too, for one more call
+volante --prefer cheap "goal"   # the cheapest model first; also: local, cash_protect_quota
+volante --model ID "goal"       # ask only this model
+volante --json "goal"           # the answer, every model's score and the reasons
+volante --orchestrate "goal"    # split the goal up for several models
+volante --list-models           # what Volante found, without calling a model
+volante --usage                 # your past runs and what they cost
 ```
 
-Below the answer you see what it cost and which model gave it. With `--verify`, a model also turns
-your goal into checks, and Volante runs the answer against them in Docker. That takes one more call.
-This is a real run with `qwen2.5-coder:7b`, a small free model. Most of the answer is left out here.
+`--orchestrate` costs several times as much. It is also the only way to give a model Volante's own
+tools: running code in Docker, and reading files or fetching pages where you allow it.
+
+## In Claude Code and other MCP clients
+
+The Claude Code plugin adds the command `/volante:run`. Install Volante as above before you add it:
+the download is about 50 MB, and Claude Code gives a server only 30 seconds to start.
+
+```text
+/plugin marketplace add ribato22/volante
+/plugin install volante@volante
+```
+
+Set the variables for your models before you start Claude Code. Most other clients have an `env`
+field for them, and start Volante with this command. The full documentation has
+[the settings for Cursor, VS Code, Codex, Gemini CLI and Claude Desktop](https://github.com/ribato22/volante/blob/main/docs/engine.md#in-your-ide-vscode--mcp).
+
+```bash
+uvx --python 3.12 --from "volante[mcp]==0.12.2" volante-mcp
+```
+
+## Check an answer
+
+With `--verify`, a model turns your goal into checks, and Volante runs the answer against them in
+Docker. That takes one more call. This is a real run with `qwen2.5-coder:7b`, a small free model.
+Most of the answer is left out here.
 
 ```console
 $ volante --verify "Write human_size(n) in Python: human_size(0) is '0 B', human_size(1023) is
@@ -87,68 +124,37 @@ print(human_size(1023))    # Output: '1023 B'
 ...
 checks: 3/4 derived checks passed
   ✗ assert human_size(1023) == '1023 B'   AssertionError:
-route: selected=ollama/qwen2.5-coder:7b executed=ollama/qwen2.5-coder:7b objective=quality score=47.55
 ```
 
-The model's comment promises `'1023 B'`, but its code returns `'1023.0 B'`. Of six goals sent to this
-model with Volante 0.12.0, three came back wrong. The checks showed two of them, and there were too
-few to judge the third. They also flagged two right answers, because the same model wrote the checks
-and got those wrong. That happens less often now, but read a failed check before you act on it.
-[All six runs are here in full](https://github.com/ribato22/volante/blob/main/docs/example-runs.md).
+The model's comment promises `'1023 B'`, but its code returns `'1023.0 B'`. In
+[six such runs](https://github.com/ribato22/volante/blob/main/docs/example-runs.md), the checks
+showed two of the three wrong answers. They also flagged two right ones, because the same model wrote
+the checks. That happens less often now, but read a failed check before you act on it.
 
-## What happens to a goal
+## How a model is picked
 
-- Models that cannot take it are left out, for example because it is too long for them. The others
-  are ranked by tier, limits and declared strengths, or by your own measurements if you have any.
-  `--json` lists each of them with its score and the reasons.
-- The first one answers, in one call. If it is down, out of quota, too slow or cut off, the next one
-  gets the goal.
-- When Python in the answer does not parse, the same model sees the faulty line and answers once
-  more. A `notice` tells you so.
-- `billed_usd` is the cash you spent, and `credit_usd` the value of what your plan covered.
-  `volante --usage` lists your past runs.
-- `--prefer cheap` ranks by price, `--prefer local` puts your own computer first, and
-  `--prefer cash_protect_quota` spares your plan.
-- `--orchestrate` splits the goal into tasks for several models. Only then do they get Volante's own
-  tools: running code in Docker, and reading files or fetching pages where you allow it. It costs
-  several times as much.
+1. Models that cannot take the goal are left out, for example because it is too long for them.
+2. The others are ranked by tier, limits and declared strengths, or by your own measurements.
+3. The first one answers, in one call. If it is down, out of quota, too slow or cut off, the next one
+   gets the goal.
+4. When Python in the answer does not parse, the same model sees the faulty line and tries once more.
 
 ## What was measured
 
-The [evaluation](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md)
-grades answers with tests that the model does not see. In January 2027, GLM-5.3-Flash got 19 coding
-goals, once each way:
+| Question | Result so far |
+|---|---|
+| Do several models together beat one call? | Not shown. In [January 2027](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md), GLM-5.3-Flash solved 18 of 19 coding goals in one call and all 19 with `--orchestrate`, at 5.5 times the cost. That difference is within the noise, so one call is the default. |
+| Does the price tell you which model to ask? | No. In 2026, gpt-4o-mini was ahead of gpt-4o on nine easier goals, at a seventeenth of the price. On one hard goal it was far behind: it scored 0.497 out of 1, and gpt-4o 0.958. |
+| Does Volante's choice beat always asking your best model? | Not shown. With three models and 12 goals, the best pick for each kind of task gained 0.018 out of 1, and that pick was made with the scores already known. |
+| Does `--verify` find mistakes? | It found all 8 crude mistakes that were put into answers on purpose, and 5 of 6 that looked like a real edit. It flagged none of 8 right answers. Small local models write worse checks: four of them flagged 132 of 359 right answers. |
 
-| | One call, the default | `--orchestrate` |
-|---|---|---|
-| Goals solved | 18 of 19 | 19 of 19 |
-| Cost | $0.14 | $0.79 |
-| Median time per goal | 122 s | 633 s |
-
-One more goal solved proves nothing yet: the difference in score is 0.053, with a 95% interval from
--0.058 to +0.163. In [72 paired runs in 2026](https://github.com/ribato22/volante/blob/main/CHANGELOG.md#070---2026-08-04),
-orchestration scored 0.047 lower, also within the noise, and cost 8.8 times as much. So one call is
-the default.
-
-The choice of model can matter more than orchestration, and the price does not tell you which one to
-ask. On one hard goal in 2026, gpt-4o-mini scored 0.497 on average and gpt-4o 0.958. On nine easier
-goals gpt-4o-mini was ahead, 0.998 to 0.956, at a seventeenth of the price.
-
-Volante's choice has not been shown to beat always asking your best model. With three models and 12
-goals, the best pick for each kind of task gained 0.018. That pick was made with the scores already
-known, and nearly all of it came from one goal. None of these goals was larger than a few files.
-
-`--verify` flagged none of 8 right answers. Of the mistakes that were put into answers on purpose, it
-found all 8 crude ones and 5 of 6 that looked like a real edit. Small local models write worse
-checks: four of them flagged 132 of 359 right answers.
-[All of these numbers](https://github.com/ribato22/volante/blob/main/eval/artifacts/README.md) are
-published with their corrections.
+None of these goals was larger than a few files. All numbers, with their corrections, are in
+[eval/artifacts](https://github.com/ribato22/volante/blob/main/eval/artifacts/README.md).
 
 ## When to use something else
 
 - You have one model. Ask it directly.
 - You want an agent that edits your files. Use Claude Code, Codex or Cursor. Volante gives you text.
-- You hope that several models together beat one good model. The measurements above do not show that.
 - You run a service for other people. [LiteLLM](https://docs.litellm.ai/) and
   [OpenRouter](https://openrouter.ai/) are made for that.
 - You need an interface that stays the same. Volante is alpha.
@@ -160,39 +166,32 @@ published with their corrections.
 - Codex runs commands of its own and can read every file that you can read. Volante starts Claude
   Code with its tools switched off.
 - The provider of the model receives your goal as you typed it. Leave out passwords and keys.
-
-[SECURITY.md](https://github.com/ribato22/volante/blob/main/SECURITY.md) has the details and tells
-you how to report a problem.
+- [SECURITY.md](https://github.com/ribato22/volante/blob/main/SECURITY.md) has the details and tells
+  you how to report a problem.
 
 ## From Python
+
+Run `pip install volante` in an environment with Python 3.11.10 or newer.
 
 ```python
 import asyncio
 import volante
 
-
-async def main() -> None:
-    # include_subscription: also use your Claude or ChatGPT plan
-    registry, providers, model_id = volante.build_providers_from_env(include_subscription=True)
-    factory = volante.make_direct_runtime_factory(registry, providers, model_id)
-    result = await factory().aanswer("your goal")
-    print(result.final, result.status, result.billed_usd)
-
-
-asyncio.run(main())
+# include_subscription: also use your Claude or ChatGPT plan
+registry, providers, model_id = volante.build_providers_from_env(include_subscription=True)
+new_run = volante.make_direct_runtime_factory(registry, providers, model_id)
+result = asyncio.run(new_run().aanswer("your goal"))
+print(result.final, result.status, result.billed_usd)
 ```
 
 ## More
 
-- [The full documentation](https://github.com/ribato22/volante/blob/main/docs/engine.md): every option,
-  the Web UI, the library, the design and all measurements
+- [The full documentation](https://github.com/ribato22/volante/blob/main/docs/engine.md): every option, the Web UI, the library, the design and all measurements
 - [What the benchmarks taught this project](https://github.com/ribato22/volante/blob/main/docs/benchmark-story.md)
-- [Changelog](https://github.com/ribato22/volante/blob/main/CHANGELOG.md) and
-  [how to contribute](https://github.com/ribato22/volante/blob/main/CONTRIBUTING.md)
-- [Questions and bugs](https://github.com/ribato22/volante/issues)
+- [Changelog](https://github.com/ribato22/volante/blob/main/CHANGELOG.md), [how to contribute](https://github.com/ribato22/volante/blob/main/CONTRIBUTING.md), and [questions and bugs](https://github.com/ribato22/volante/issues)
 
-In football, a *volante* is the midfielder who reads the whole pitch and passes to whoever can do
-the most with the ball.
+A *volante* is a steering wheel in Spanish, Portuguese and Italian. In football, it is the midfielder
+who reads the whole pitch and passes to whoever can do the most with the ball.
 
 [MIT](https://github.com/ribato22/volante/blob/main/LICENSE) © 2026 ribato
 

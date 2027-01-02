@@ -275,7 +275,7 @@ def test_every_description_says_what_the_readme_says_and_promises_no_best_model(
     Volante predicts which model fits a goal, so no description may promise the best one.
     """
     tagline = "One command for all the AI models you have."
-    assert f"**{tagline}**" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"\n### {tagline}\n" in (ROOT / "README.md").read_text(encoding="utf-8")
     marketplace = _json(".claude-plugin/marketplace.json")
     descriptions = {
         "PyPI": tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
@@ -331,6 +331,7 @@ def test_readme_keeps_the_marker_the_mcp_registry_looks_for() -> None:
 
 
 REPO_URL = "https://github.com/ribato22/volante"
+RAW_URL = "https://raw.githubusercontent.com/ribato22/volante"
 
 
 def _anchors(page: Path) -> set[str]:
@@ -358,8 +359,10 @@ def _anchors(page: Path) -> set[str]:
 )
 def test_links_into_this_repository_lead_somewhere(name: str) -> None:
     page = ROOT / name
+    # The pictures in the README have a raw address, because only that one serves an image.
+    text = page.read_text(encoding="utf-8").replace(RAW_URL, f"{REPO_URL}/blob")
     links = re.findall(
-        rf"(?<=\]\()[^)\s]+|{re.escape(REPO_URL)}[^)\s\"]*", page.read_text(encoding="utf-8")
+        rf"(?:(?<=\]\()|(?<=src=\")|(?<=srcset=\"))[^)\s\"]+|{re.escape(REPO_URL)}[^)\s\"]*", text
     )
     broken = []
     for link in links:

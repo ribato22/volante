@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- **The README opens with a picture of what Volante does.** A goal goes to a model that is out of
+  quota, and the next one answers. Three lines of code lead to a first answer, the everyday commands
+  are in one block, and what was measured is a table of four questions.
+
 ## [0.12.2] - 2027-01-03
 
 **Volante has an icon, and its descriptions use plain words. It runs as before.**
