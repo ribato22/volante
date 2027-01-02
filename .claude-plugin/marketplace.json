@@ -1,6 +1,6 @@
 {
   "name": "volante",
-  "description": "Volante \u2014 a transparent, user-owned model router and orchestration control plane for Claude Code (MCP server + /volante:run command).",
+  "description": "One command for all the AI models you have. The Volante plugin for Claude Code.",
   "owner": {
     "name": "ribato22"
   },
@@ -8,7 +8,7 @@
     {
       "name": "volante",
       "source": "./plugins/volante",
-      "description": "Send a goal to the best predicted fit from configured metadata/evidence after hard-capability filtering, and get the answer in one call. Bundles the Volante MCP server (volante_run) plus a /volante:run command; orchestrate: true plans a task DAG across your models instead."
+      "description": "One command for all the AI models you have. Volante sends your goal to one of them, moves on to the next if that one is down, and says which model answered and what it cost. Adds the volante_run tool and the /volante:run command."
     }
   ]
 }

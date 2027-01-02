@@ -269,27 +269,39 @@ def test_the_plugin_and_the_desktop_bundle_carry_the_same_icon() -> None:
     assert (ROOT / "plugins/volante/.claude-plugin/icon.png").read_bytes() == icon
 
 
-def test_distribution_surfaces_describe_evidence_based_routing_without_overclaim() -> None:
-    paths = (
-        "server.json",
-        "mcpb/manifest.json",
-        # The marketplace entry is a distribution surface too: it was carrying the
-        # forbidden "best capable model" wording precisely because it was not listed.
-        ".claude-plugin/marketplace.json",
-        "plugins/volante/commands/run.md",
+def test_every_description_says_what_the_readme_says_and_promises_no_best_model() -> None:
+    """These are the first words people read about Volante outside this repository.
+
+    Volante predicts which model fits a goal, so no description may promise the best one.
+    """
+    tagline = "One command for all the AI models you have."
+    assert f"**{tagline}**" in (ROOT / "README.md").read_text(encoding="utf-8")
+    marketplace = _json(".claude-plugin/marketplace.json")
+    descriptions = {
+        "PyPI": tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+            "description"
+        ],
+        "marketplace": marketplace["description"],
+        "plugin list in Claude Code": marketplace["plugins"][0]["description"],
+        "plugin": _json("plugins/volante/.claude-plugin/plugin.json")["description"],
+        "Claude Desktop": _json("mcpb/manifest.json")["description"],
+    }
+    for name, text in descriptions.items():
+        assert text.startswith(tagline), name
+    # The MCP Registry allows 100 characters, too few for the tagline.
+    descriptions["MCP Registry"] = _json("server.json")["description"]
+    for name, text in descriptions.items():
+        assert "best" not in text.lower(), name
+
+
+def test_the_slash_command_describes_routing_without_overclaim() -> None:
+    text = " ".join((ROOT / "plugins/volante/commands/run.md").read_text(encoding="utf-8").split())
+    assert (
+        "best predicted fit from configured metadata/evidence after hard-capability filtering"
+        in text
     )
-    required = " ".join(
-        (
-            "best predicted fit from configured metadata/evidence",
-            "after hard-capability filtering",
-        )
-    )
-    for path in paths:
-        text = (ROOT / path).read_text()
-        normalized = " ".join(text.split())
-        assert required in normalized
-        assert "best capable model" not in normalized.lower()
-        assert "best-quality capable model" not in normalized.lower()
+    assert "best capable model" not in text.lower()
+    assert "best-quality capable model" not in text.lower()
 
 
 def test_no_distribution_surface_promises_a_plan_by_default() -> None:

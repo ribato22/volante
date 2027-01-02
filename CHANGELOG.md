@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format is based on
   because the download of Python began again each time. After
   `uv tool install --python 3.12 "volante[mcp]"` the plugin uses that installation and downloads
   nothing.
+- PyPI, the plugin list in Claude Code, the MCP Registry and Claude Desktop describe Volante in plain
+  words. They used terms such as "orchestration control plane" and "hard-capability filtering".
 
 ## [0.12.1] - 2027-01-02
 

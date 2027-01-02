@@ -2,7 +2,7 @@
 [project]
 name = "volante"
 dynamic = ["version"]
-description = "Volante — a transparent, user-owned model router and orchestration control plane."
+description = "One command for all the AI models you have. Picks one for each goal, can tell you why, and moves on to the next if that one is down."
 readme = "README.md"
 # 3.11.10, not 3.11: the ipaddress is_private/is_global fix (gh-113171) landed
 # there, and tools/fetch_url.py leans on those properties to refuse internal
