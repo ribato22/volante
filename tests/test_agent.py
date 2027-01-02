@@ -277,6 +277,48 @@ async def test_max_iters_exhausted_raises_non_retryable() -> None:
     assert "exhausted" in str(ei.value)
 
 
+class _AnswersWhenTold(_AlwaysToolUse):
+    """Goes on with its tools until it hears that no call is left."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.told: list[bool] = []
+
+    async def complete(self, req):
+        self.told.append("last turn" in str(req.messages[-1].content))
+        if self.told[-1]:
+            return _resp([TextBlock(text="as far as I got")], "end_turn")
+        return await super().complete(req)
+
+
+@pytest.mark.asyncio
+async def test_a_worker_hears_that_its_last_turn_has_come() -> None:
+    """The loop used to end there, and everything the worker had was lost with it."""
+    provider = _AnswersWhenTold()
+
+    res = await AgenticWorker({"m1": provider}, CostMeter(), max_iters=3).run(
+        _req(), "m1", {"run_python": _RecordingTool()}
+    )
+
+    assert res.final_text == "as far as I got"
+    assert provider.told == [False, False, True]
+
+
+@pytest.mark.asyncio
+async def test_the_last_turn_has_room_when_a_tool_result_fills_the_context() -> None:
+    class _Verbose(_RecordingTool):
+        async def run(self, args: dict) -> str:
+            return "x" * 100_000
+
+    provider = _AnswersWhenTold()
+
+    res = await AgenticWorker({"m1": provider}, CostMeter(), max_iters=2, char_budget=2_000).run(
+        _req(), "m1", {"run_python": _Verbose()}
+    )
+
+    assert res.final_text == "as far as I got"
+
+
 @pytest.mark.asyncio
 async def test_retryable_error_handled_in_loop() -> None:
     tools: ToolRegistry = {"run_python": _RecordingTool()}

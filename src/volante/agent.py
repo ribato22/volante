@@ -28,6 +28,7 @@ from volante.types import (
     ToolSpec,
     ToolUseBlock,
     Usage,
+    text,
 )
 
 _CONTEXT_MARGIN = 0.85
@@ -92,6 +93,14 @@ class TurnRecord:
 # max_iters=16 came from aborting after a single warning rather than from the model
 # genuinely being stuck.
 _MAX_STALL_NUDGES = 2
+
+# Sent before the last turn. Without it the loop ended in the middle of the work, and the
+# caller got nothing of what the worker had done.
+_LAST_TURN = (
+    "This is your last turn: no further tool call will be run. Give your final answer now, "
+    "with the complete contents of every file that belongs to it. Say what is unfinished or "
+    "untested."
+)
 
 # Tool calls executed from ONE provider response. max_iters counts provider turns,
 # not tool operations, so without this a single reply asking for hundreds of calls
@@ -365,7 +374,8 @@ class AgenticWorker:
             assistant_message = CanonicalMessage(
                 role="assistant", content=resp.content, native=resp.native
             )
-            used = _estimate_chars([*messages, assistant_message]) + tool_spec_chars
+            notice = [text("user", _LAST_TURN)] if i == self.max_iters - 2 else []
+            used = _estimate_chars([*messages, assistant_message, *notice]) + tool_spec_chars
             remaining = max(effective_budget - used, 0)
             share = remaining // len(raw_results) if raw_results else 0
             results: list[ContentBlock] = [
@@ -381,6 +391,7 @@ class AgenticWorker:
             messages = messages + [
                 assistant_message,
                 CanonicalMessage(role="user", content=results),
+                *notice,
             ]
 
             # No-progress guard. Repeating an identical call for an identical result buys
