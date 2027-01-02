@@ -326,6 +326,9 @@ class AgenticWorker:
                 )
 
             tool_uses = [b for b in resp.content if isinstance(b, ToolUseBlock)]
+            said = _text_of(resp.content)
+            if on_text is not None and said and not said.endswith("\n"):
+                on_text("\n")  # the next turn is a new message, not the rest of this sentence
             turns.append(
                 TurnRecord(
                     i, "tool_use", str([{b.name: b.input} for b in tool_uses]), resp.usage, model_id

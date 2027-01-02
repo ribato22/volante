@@ -355,6 +355,31 @@ async def test_run_streams_when_on_text_given() -> None:
     assert "done" in "".join(got)  # teks final ter-stream
 
 
+@pytest.mark.asyncio
+async def test_each_turn_starts_on_a_new_line_in_the_live_text() -> None:
+    """The live view showed "Let me run it.All tests pass." """
+    provider = FakeProvider(
+        responses=[
+            _resp(
+                [
+                    TextBlock(text="Let me run it."),
+                    ToolUseBlock(id="u1", name="run_python", input={"code": "x"}),
+                ],
+                "tool_use",
+            ),
+            _resp([ToolUseBlock(id="u2", name="run_python", input={"code": "y"})], "tool_use"),
+            _resp([TextBlock(text="All tests pass.")], "end_turn"),
+        ]
+    )
+    got: list[str] = []
+
+    await AgenticWorker({"m1": provider}, CostMeter()).run(
+        _req(), "m1", {"run_python": _RecordingTool()}, on_text=got.append
+    )
+
+    assert "".join(got) == "Let me run it.\nAll tests pass."
+
+
 class _QuotaThenNever:
     """Provider yang langsung quota_exhausted (retryable False)."""
 
