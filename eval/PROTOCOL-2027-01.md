@@ -3,6 +3,8 @@
 Written before any data was collected. The history of this file shows when it was published
 and every change since. Changes made after the first paid run are also listed at the end.
 
+[The results](artifacts/2027-01/README.md) were added when both passes had ended.
+
 ## Question
 
 For a coding goal, is the answer better when Volante plans tasks, runs workers and combines

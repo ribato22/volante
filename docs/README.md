@@ -21,6 +21,7 @@ any orchestration (measured on `resolve`: 0.497 → 0.958 by model swap alone), 
 three-arm verdict and its limits, the five numbers the project had to correct
 downward, the gaps still unmeasured (aggregated latency, wider inventory), and the
 60-second demo script every number maps to. All figures cite `eval/artifacts/README.md`.
+Its last scene is the comparison of January 2027, with current models.
 
 ## docs/release-checklist.md
 

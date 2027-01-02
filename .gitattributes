@@ -6,6 +6,7 @@
 *.md            linguist-documentation
 docs/**         linguist-documentation
 uv.lock         linguist-generated=true -diff
+*.runs.jsonl    linguist-generated=true -diff
 
 # Treat lockfiles/notebooks as generated in diffs.
 *.ipynb         linguist-generated=true

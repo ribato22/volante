@@ -1,0 +1,233 @@
+{
+  "calls_broken": 0,
+  "calls_cut_off": 0,
+  "fan_out": null,
+  "generated_at": "2027-01-02T05:09:17+00:00",
+  "inventory": [
+    "glm-5.3-flash"
+  ],
+  "k": 1,
+  "planner_model_id": "glm-5.3-flash",
+  "prices_per_1k_usd": {
+    "glm-5.3-flash": [
+      0.00015,
+      0.0005
+    ]
+  },
+  "reported_models": [
+    "glm-5.3-flash"
+  ],
+  "result": {
+    "aggregate": {
+      "agentic_errors": 1,
+      "any_estimated": false,
+      "cost_total": {
+        "agentic": 0.07100915,
+        "baseline": 0.0373057,
+        "orchestration": 0.1503063
+      },
+      "ties": 1,
+      "unmeasured_goals": [],
+      "void": [],
+      "wins": {
+        "agentic": 0,
+        "baseline": 0,
+        "orchestration": 1
+      }
+    },
+    "per_goal": [
+      {
+        "arms": {
+          "agentic": {
+            "composite": 0.0,
+            "cost": 0.0330518,
+            "error_sample": "IncompleteOutputError: agentic worker output is incomplete: provider stopped with 'max_tokens'",
+            "errors": 1,
+            "estimated": false,
+            "measured": true,
+            "ms": 938074,
+            "tokens": {
+              "in": 1892,
+              "out": 65536
+            }
+          },
+          "baseline": {
+            "composite": 0.0,
+            "cost": 0.02623055,
+            "estimated": false,
+            "measured": true,
+            "ms": 716665,
+            "tokens": {
+              "in": 1647,
+              "out": 51967
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.07984560000000002,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 1388035,
+            "tokens": {
+              "in": 102894,
+              "out": 128823
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 1.0,
+            "ci_low": 1.0,
+            "detectable": null,
+            "mean": 1.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "guardkit",
+        "scores": {
+          "agentic": {
+            "code": 0.0,
+            "composite": 0.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 0.0,
+            "composite": 0.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            0.0
+          ],
+          "baseline": [
+            0.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "orchestration"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.03795735,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 424709,
+            "tokens": {
+              "in": 152629,
+              "out": 30126
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.01107515,
+            "estimated": false,
+            "measured": true,
+            "ms": 301691,
+            "tokens": {
+              "in": 751,
+              "out": 21925
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.07046069999999999,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 1041312,
+            "tokens": {
+              "in": 182708,
+              "out": 86109
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "resolve",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      }
+    ]
+  },
+  "spent_usd": 0.25862114999999997,
+  "suite": [
+    "guardkit",
+    "resolve"
+  ],
+  "suite_name": "depth",
+  "synthesis": "summarize",
+  "volante_version": "0.11.1"
+}

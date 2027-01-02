@@ -11,8 +11,7 @@ runs and methods.
 
 The scores here are from before 2027. On single-file goals they give 15% each for tests and a
 README that are merely there, and a tie counts as a win for the cheaper arm. New scores count
-only the hidden tests. The next comparison uses current GLM models;
-[its protocol](../eval/PROTOCOL-2027-01.md) was written before any data was collected.
+only the hidden tests, so the comparison of January 2027 has its own scene, the last one.
 
 ## Scene 1 — a router's whole job fits in one question
 
@@ -88,6 +87,24 @@ measurement is narrower and stated precisely:
 - **Live entitlements.** "Configured vs entitled vs healthy vs rate-limited vs
   depleted" is designed as a concept (and the breaker distincts outages from
   depletion) but not yet probed live.
+
+## Scene 6 — January 2027: the same question, asked of current models
+
+[The protocol](../eval/PROTOCOL-2027-01.md) was published before any data was collected, and
+[the results](../eval/artifacts/2027-01/README.md) hold every answer in full.
+
+With GLM-5.3-Flash, one call solved 18 of 19 goals. Orchestration solved all 19, for 5.5 times the
+cost and about five times the time. The difference is +0.053 [95% interval -0.058 to +0.163], so
+**no difference was shown**.
+
+With GLM-5.4, the five goals that the budget covered are ties at full marks, and orchestration cost
+15.8 times as much as one call.
+
+The one goal that differs says more than the mean. Asked for 24 functions, the model put `"""` into
+an example inside a docstring, and Python could not load the file. In orchestration a worker made
+the same mistake, and the next worker, told to join the parts and run them, corrected it. A second
+look helped, and a cheaper one would have done: `--verify` runs the answer, and its checks stop at
+that very line.
 
 ## Reproducing the story
 

@@ -430,6 +430,19 @@ def test_a_published_table_can_be_rebuilt_without_paying(capsys, monkeypatch) ->
     assert "ties=4" in out
 
 
+def test_the_january_2027_page_says_what_its_files_say(capsys) -> None:
+    folder = ARTIFACTS / "2027-01"
+    page = (folder / "README.md").read_text(encoding="utf-8")
+
+    asyncio.run(run.main(["--report", *map(str, folder.glob("flash-*.json"))]))
+
+    out = capsys.readouterr().out
+    assert "+0.053  [95% CI -0.058, +0.163]  n=19 GOALS" in out
+    assert "better on 1 goals, equal on 18, worse on 0" in out
+    assert "[95% interval -0.058 to +0.163]" in page
+    assert "| Mean score, from 0 to 1 | 0.947 | 1.000 | 0.947 |" in page
+
+
 def test_a_suite_split_over_two_runs_reads_as_one(capsys, tmp_path) -> None:
     whole = ARTIFACTS / "results-wide-fair.json"
     halves = []

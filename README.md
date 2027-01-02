@@ -13,8 +13,11 @@ explainable metadata and evaluation evidence — and can then verify the result 
 assertions derived from your goal, executed in a sandbox, reported check by check. Inventory,
 policy, credentials and decision traces stay on your machine. By default it answers in ONE call —
 across 72 paired runs, planning and synthesising scored -0.047 against that [95% CI -0.135, +0.041]
-at **8.8x the cost**, so the interval bounds its best case near +0.04. `--orchestrate` opts back
-into the task DAG for the work that genuinely needs a tool loop, which one call cannot do.
+at **8.8x the cost**, so the interval bounds its best case near +0.04. In January 2027 a current
+model, GLM-5.3-Flash, solved 18 of 19 goals in one call and all 19 with orchestration, at 5.5x the
+cost: [no difference was shown](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md).
+`--orchestrate` opts back into the task DAG for the work that genuinely needs a tool loop, which one
+call cannot do.
 
 **What the measurements say, including the parts that do not flatter it.** This project runs a
 3-arm eval against itself and publishes the losses. Orchestration does **not** reliably beat a
@@ -246,10 +249,24 @@ scores, costs).
 it on one, for **7.7x the money**.
 
 The scores in this section are from before 2027. They give 15% each for tests and a README that are
-merely there. New ones count only the hidden tests, so the two cannot be compared. The next
-comparison uses current GLM models, and
-[its protocol](https://github.com/ribato22/volante/blob/main/eval/PROTOCOL-2027-01.md) was written
-before any data was collected.
+merely there. New ones count only the hidden tests, so the two cannot be compared.
+
+**The newest comparison uses current GLM models**, and
+[its protocol](https://github.com/ribato22/volante/blob/main/eval/PROTOCOL-2027-01.md) was published
+before any data was collected. Over 19 goals with GLM-5.3-Flash:
+
+| | One call | Orchestration | Agentic |
+|---|---|---|---|
+| Goals solved in full | 18 | 19 | 18 |
+| Mean score | 0.947 | 1.000 | 0.947 |
+| Cost, against one call | 1.0x | 5.5x | 2.5x |
+| Median time for a goal | 122 s | 633 s | 227 s |
+
+Orchestration minus one call is +0.053 [95% interval -0.058 to +0.163]: no difference was shown.
+With GLM-5.4, five goals that need edits in several files are all ties at full marks, and
+orchestration cost 15.8x as much.
+[The results](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md) hold
+every answer in full.
 
 Earlier releases published orchestration at 0.919 here, losing four goals outright. That was
 substantially a **grading bug of ours**, fixed in `cd94390`: the scorer closed a fenced code block
@@ -306,7 +323,7 @@ output went from 2 runs in 8 to 0 in 8, and `--verify` flagged 0 of 8 correct an
 8 of 8 coarse defects and 5 of 6 edit-shaped ones. Those are properties of the engine, not
 of a comparison between arms.
 
-Everything above is one model on one class of small coding tasks, and orchestration costs **7.7x**
+Everything above is one class of small coding tasks, and orchestration costs several times the
 baseline. `--prefer cheap` now buys that back where it is not earning anything: it asks the planner
 to split only when splitting helps. Measured, n=5 per arm —
 

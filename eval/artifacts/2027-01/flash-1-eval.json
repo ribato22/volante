@@ -1,0 +1,884 @@
+{
+  "calls_broken": 0,
+  "calls_cut_off": 0,
+  "fan_out": null,
+  "generated_at": "2027-01-02T04:42:05+00:00",
+  "inventory": [
+    "glm-5.3-flash"
+  ],
+  "k": 1,
+  "planner_model_id": "glm-5.3-flash",
+  "prices_per_1k_usd": {
+    "glm-5.3-flash": [
+      0.00015,
+      0.0005
+    ]
+  },
+  "reported_models": [
+    "glm-5.3-flash"
+  ],
+  "result": {
+    "aggregate": {
+      "agentic_errors": 0,
+      "any_estimated": false,
+      "cost_total": {
+        "agentic": 0.18386835,
+        "baseline": 0.07918415000000001,
+        "orchestration": 0.35060589999999997
+      },
+      "ties": 9,
+      "unmeasured_goals": [],
+      "void": [],
+      "wins": {
+        "agentic": 0,
+        "baseline": 0,
+        "orchestration": 0
+      }
+    },
+    "per_goal": [
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.011159800000000001,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 164516,
+            "tokens": {
+              "in": 35782,
+              "out": 11585
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0081834,
+            "estimated": false,
+            "measured": true,
+            "ms": 221435,
+            "tokens": {
+              "in": 106,
+              "out": 16335
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.039056099999999996,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 740826,
+            "tokens": {
+              "in": 76924,
+              "out": 55035
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "slugify",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0288162,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 421329,
+            "tokens": {
+              "in": 90668,
+              "out": 30432
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.011796200000000001,
+            "estimated": false,
+            "measured": true,
+            "ms": 334713,
+            "tokens": {
+              "in": 268,
+              "out": 23512
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.04415715,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 828279,
+            "tokens": {
+              "in": 83561,
+              "out": 63246
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "roman",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0499121,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 559198,
+            "tokens": {
+              "in": 199514,
+              "out": 39970
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.011485650000000002,
+            "estimated": false,
+            "measured": true,
+            "ms": 305703,
+            "tokens": {
+              "in": 301,
+              "out": 22881
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.0413717,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 648190,
+            "tokens": {
+              "in": 107518,
+              "out": 50488
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "calc",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0237883,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 263143,
+            "tokens": {
+              "in": 94392,
+              "out": 19259
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.008850199999999999,
+            "estimated": false,
+            "measured": true,
+            "ms": 251069,
+            "tokens": {
+              "in": 318,
+              "out": 17605
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.02648225,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 454525,
+            "tokens": {
+              "in": 60315,
+              "out": 34870
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "csv_stats",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.01166815,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 156486,
+            "tokens": {
+              "in": 42481,
+              "out": 10592
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0105276,
+            "estimated": false,
+            "measured": true,
+            "ms": 309376,
+            "tokens": {
+              "in": 224,
+              "out": 20988
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.024997250000000002,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 485980,
+            "tokens": {
+              "in": 34965,
+              "out": 39505
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "json_flatten",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0194832,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 219931,
+            "tokens": {
+              "in": 78278,
+              "out": 15483
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.004072550000000001,
+            "estimated": false,
+            "measured": true,
+            "ms": 117044,
+            "tokens": {
+              "in": 317,
+              "out": 8050
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.08736654999999999,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 1094751,
+            "tokens": {
+              "in": 276157,
+              "out": 91886
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "textkit",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.00569715,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 97193,
+            "tokens": {
+              "in": 14731,
+              "out": 6975
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0109897,
+            "estimated": false,
+            "measured": true,
+            "ms": 297614,
+            "tokens": {
+              "in": 308,
+              "out": 21887
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.01813495,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 374997,
+            "tokens": {
+              "in": 27283,
+              "out": 28085
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "ledger",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.01759715,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 260754,
+            "tokens": {
+              "in": 56171,
+              "out": 18343
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.00449675,
+            "estimated": false,
+            "measured": true,
+            "ms": 121727,
+            "tokens": {
+              "in": 455,
+              "out": 8857
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.0319951,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 617452,
+            "tokens": {
+              "in": 51184,
+              "out": 48635
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "toolbelt",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0157463,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 233541,
+            "tokens": {
+              "in": 49972,
+              "out": 16501
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0087821,
+            "estimated": false,
+            "measured": true,
+            "ms": 275221,
+            "tokens": {
+              "in": 324,
+              "out": 17467
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.037044850000000004,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 632684,
+            "tokens": {
+              "in": 61469,
+              "out": 55649
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "debug_gauntlet",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 1.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      }
+    ]
+  },
+  "spent_usd": 0.6136584,
+  "suite": [
+    "slugify",
+    "roman",
+    "calc",
+    "csv_stats",
+    "json_flatten",
+    "textkit",
+    "ledger",
+    "toolbelt",
+    "debug_gauntlet"
+  ],
+  "suite_name": "eval",
+  "synthesis": "summarize",
+  "volante_version": "0.11.1"
+}

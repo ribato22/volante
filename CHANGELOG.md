@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Orchestration was compared with one call again, on current models.**
+  [The protocol](eval/PROTOCOL-2027-01.md) was published first, and
+  [the results](eval/artifacts/2027-01/README.md) hold every answer. With GLM-5.3-Flash, one call
+  solved 18 of 19 goals and orchestration all 19, at 5.5 times the cost: +0.053 [95% interval -0.058
+  to +0.163], so no difference was shown. With GLM-5.4, five goals were all ties at full marks, at
+  15.8 times the cost.
+
 ## [0.11.1] - 2027-01-02
 
 **Models that think first get the time they need, and workers that use tools hear what they need

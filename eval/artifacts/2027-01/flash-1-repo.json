@@ -1,0 +1,791 @@
+{
+  "calls_broken": 0,
+  "calls_cut_off": 0,
+  "fan_out": null,
+  "generated_at": "2027-01-02T03:48:54+00:00",
+  "inventory": [
+    "glm-5.3-flash"
+  ],
+  "k": 1,
+  "planner_model_id": "glm-5.3-flash",
+  "prices_per_1k_usd": {
+    "glm-5.3-flash": [
+      0.00015,
+      0.0005
+    ]
+  },
+  "reported_models": [
+    "glm-5.3-flash"
+  ],
+  "result": {
+    "aggregate": {
+      "agentic_errors": 0,
+      "any_estimated": false,
+      "cost_total": {
+        "agentic": 0.10610434999999999,
+        "baseline": 0.02666885,
+        "orchestration": 0.2910748
+      },
+      "ties": 8,
+      "unmeasured_goals": [],
+      "void": [],
+      "wins": {
+        "agentic": 0,
+        "baseline": 0,
+        "orchestration": 0
+      }
+    },
+    "per_goal": [
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0130559,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 226962,
+            "tokens": {
+              "in": 34456,
+              "out": 15775
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.00444325,
+            "estimated": false,
+            "measured": true,
+            "ms": 118519,
+            "tokens": {
+              "in": 1405,
+              "out": 8465
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.06012405,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 893733,
+            "tokens": {
+              "in": 183117,
+              "out": 65313
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "shopcart_shipping",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.00923545,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 164244,
+            "tokens": {
+              "in": 23703,
+              "out": 11360
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0041979999999999995,
+            "estimated": false,
+            "measured": true,
+            "ms": 118734,
+            "tokens": {
+              "in": 1340,
+              "out": 7994
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.02853465,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 517314,
+            "tokens": {
+              "in": 63411,
+              "out": 38046
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "deployctl_layers",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.014172049999999999,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 266775,
+            "tokens": {
+              "in": 36047,
+              "out": 17530
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0017990000000000003,
+            "estimated": false,
+            "measured": true,
+            "ms": 38568,
+            "tokens": {
+              "in": 1420,
+              "out": 3172
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.026877500000000002,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 556013,
+            "tokens": {
+              "in": 41830,
+              "out": 41206
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "recordkit_field",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.009730949999999999,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 112925,
+            "tokens": {
+              "in": 33813,
+              "out": 9318
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.00259715,
+            "estimated": false,
+            "measured": true,
+            "ms": 54072,
+            "tokens": {
+              "in": 2131,
+              "out": 4555
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.044248300000000004,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 752186,
+            "tokens": {
+              "in": 115552,
+              "out": 53831
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "httpkit_method",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.0164997,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 221098,
+            "tokens": {
+              "in": 51368,
+              "out": 17589
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0053211000000000005,
+            "estimated": false,
+            "measured": true,
+            "ms": 121662,
+            "tokens": {
+              "in": 2364,
+              "out": 9933
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.06419295,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 1149684,
+            "tokens": {
+              "in": 136103,
+              "out": 87555
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "unitkit_unit",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.01220315,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 133246,
+            "tokens": {
+              "in": 46661,
+              "out": 10408
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.00291655,
+            "estimated": false,
+            "measured": true,
+            "ms": 65884,
+            "tokens": {
+              "in": 1937,
+              "out": 5252
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.024355099999999998,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 407271,
+            "tokens": {
+              "in": 60034,
+              "out": 30700
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "authkit_role",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.010548599999999998,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 142757,
+            "tokens": {
+              "in": 32434,
+              "out": 11367
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0017487,
+            "estimated": false,
+            "measured": true,
+            "ms": 41367,
+            "tokens": {
+              "in": 1748,
+              "out": 2973
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.020234000000000002,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 370682,
+            "tokens": {
+              "in": 44310,
+              "out": 27175
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "feedkit_source",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      },
+      {
+        "arms": {
+          "agentic": {
+            "composite": 1.0,
+            "cost": 0.020658549999999998,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 266804,
+            "tokens": {
+              "in": 73237,
+              "out": 19346
+            }
+          },
+          "baseline": {
+            "composite": 1.0,
+            "cost": 0.0036451,
+            "estimated": false,
+            "measured": true,
+            "ms": 86573,
+            "tokens": {
+              "in": 1714,
+              "out": 6776
+            }
+          },
+          "orchestration": {
+            "composite": 1.0,
+            "cost": 0.02250825,
+            "error_sample": null,
+            "errors": 0,
+            "estimated": false,
+            "measured": true,
+            "ms": 471685,
+            "tokens": {
+              "in": 35145,
+              "out": 34473
+            }
+          }
+        },
+        "deltas": {
+          "agentic_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          },
+          "orchestration_vs_baseline": {
+            "ci_high": 0.0,
+            "ci_low": 0.0,
+            "detectable": null,
+            "mean": 0.0,
+            "n": 1,
+            "significant": false
+          }
+        },
+        "id": "gradekit_kind",
+        "scores": {
+          "agentic": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 0.0,
+            "has_tests": 0.0
+          },
+          "baseline": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          },
+          "orchestration": {
+            "code": 1.0,
+            "composite": 1.0,
+            "has_readme": 1.0,
+            "has_tests": 0.0
+          }
+        },
+        "series": {
+          "agentic": [
+            1.0
+          ],
+          "baseline": [
+            1.0
+          ],
+          "orchestration": [
+            1.0
+          ]
+        },
+        "winner": "tie"
+      }
+    ]
+  },
+  "spent_usd": 0.42384799999999995,
+  "suite": [
+    "shopcart_shipping",
+    "deployctl_layers",
+    "recordkit_field",
+    "httpkit_method",
+    "unitkit_unit",
+    "authkit_role",
+    "feedkit_source",
+    "gradekit_kind"
+  ],
+  "suite_name": "repo",
+  "synthesis": "assemble",
+  "volante_version": "0.11.1"
+}
