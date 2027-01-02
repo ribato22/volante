@@ -2,7 +2,7 @@
   "mcpServers": {
     "volante": {
       "command": "uvx",
-      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.2", "volante-mcp"],
+      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.3", "volante-mcp"],
       "env": {}
     }
   }

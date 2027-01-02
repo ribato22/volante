@@ -101,7 +101,7 @@ startCommand:
   commandFunction: |-
     (config) => ({
       command: 'uvx',
-      args: ['--python', '3.12', '--from', 'volante[mcp]==0.12.2', 'volante-mcp'],
+      args: ['--python', '3.12', '--from', 'volante[mcp]==0.12.3', 'volante-mcp'],
       env: {
         ANTHROPIC_API_KEY: config.anthropicApiKey ?? '',
         ANTHROPIC_MODELS: config.anthropicModels ?? 'claude-opus-5-6',

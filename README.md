@@ -116,7 +116,7 @@ command below, and most have an `env` field for the variables. The full document
 [the settings for Cursor, VS Code, Codex, Gemini CLI and Claude Desktop](https://github.com/ribato22/volante/blob/main/docs/engine.md#in-your-ide-vscode--mcp).
 
 ```bash
-uvx --python 3.12 --from "volante[mcp]==0.12.2" volante-mcp
+uvx --python 3.12 --from "volante[mcp]==0.12.3" volante-mcp
 ```
 
 ## Check an answer

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.3] - 2027-01-03
+
+**A new README, on GitHub and on the PyPI page. Volante runs as 0.12.2 did.**
+
 ### Changed
 - **The README opens with a picture of what Volante does.** A goal goes to a model that is out of
   quota, and the next one answers. Three lines of code lead to a first answer, the everyday commands
