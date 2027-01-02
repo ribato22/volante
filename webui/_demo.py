@@ -95,7 +95,7 @@ def demo_runtime_factory() -> Callable[[], Runtime]:
                 # Priced at zero because it costs zero: FakeProvider makes no network
                 # call. Plausible-looking rates here were not harmless decoration —
                 # every Web UI run is persisted to ~/.volante/usage.jsonl, which
-                # README documents as cash vs. plan credit with billed_usd = "real
+                # docs/engine.md documents as cash vs. plan credit with billed_usd = "real
                 # cash spent", and `volante --usage` totals it. A user with no API key
                 # (the exact user this demo exists for) had $0.000676 of invented spend
                 # recorded against them, with cost_estimated=False asserting it was

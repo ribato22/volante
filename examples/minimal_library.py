@@ -1,9 +1,9 @@
 """Minimal example: use Volante as a library against your OWN configured provider.
 
-Needs at least one provider configured in the environment — see the README
-"Providers" section or `.env.example` (ANTHROPIC_API_KEY, OPENAI_COMPAT_BASE_URL,
+Needs at least one provider configured in the environment — see "Providers" in
+docs/engine.md or `.env.example` (ANTHROPIC_API_KEY, OPENAI_COMPAT_BASE_URL,
 MOONSHOT_API_KEY, or OLLAMA_BASE_URL). Uses only the public top-level `volante` API
-(see README Usage > Library).
+(see "Library" in docs/engine.md).
 
 Run:
 

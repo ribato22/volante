@@ -377,7 +377,7 @@ async def test_a_non_ascii_credential_is_rejected_not_a_crash() -> None:
 async def test_demo_run_reports_no_cash_because_it_spends_none() -> None:
     """The demo makes zero network calls, so any dollar figure it produces is fiction.
 
-    The Web UI persists every run to ~/.volante/usage.jsonl, which README documents as
+    The Web UI persists every run to ~/.volante/usage.jsonl, which docs/engine.md documents as
     cash vs. plan credit with billed_usd = "real cash spent", and `volante --usage`
     totals it. A user with no API key configured — the exact user the demo exists for
     — used to get $0.000676 of invented spend recorded against them, unflagged and

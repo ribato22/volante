@@ -14,7 +14,7 @@ the changelog and the tag are checked by nobody until the release runs.
 | MCP registry | `server.json` | `version` (two places) and the pin |
 | MCPB bundle | `mcpb/manifest.json`, `mcpb/README.md` | `version` and the pins |
 | Claude Code plugin | `plugins/volante/.claude-plugin/plugin.json`, `plugins/volante/.mcp.json`, `plugins/volante/README.md` | `version` and the pins |
-| Main README | `README.md` | every `volante[mcp]==` pin |
+| README and full documentation | `README.md`, `docs/engine.md` | every `volante[mcp]==` pin |
 | Changelog | `CHANGELOG.md` | move `[Unreleased]` to `[X.Y.Z] - <date>`, add an empty `[Unreleased]` |
 | Tag | `vX.Y.Z` | push triggers `release.yml` |
 

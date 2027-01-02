@@ -9,7 +9,7 @@ assignees: ""
 ## Problem
 
 What are you trying to do, and what's missing or awkward today? (Link to the relevant
-[Roadmap](https://github.com/ribato22/volante/blob/main/README.md#roadmap) item if there is one.)
+[Roadmap](https://github.com/ribato22/volante/blob/main/docs/engine.md#roadmap) item if there is one.)
 
 ## Proposed solution
 
@@ -27,6 +27,6 @@ Anything else — related issues, links, sketches of the API/CLI surface.
 
 ---
 
-Note: Volante is a **study engine**, not a production framework (see the README's
-[Non-goals](https://github.com/ribato22/volante/blob/main/README.md#non-goals) section) — it
+Note: Volante is a **study engine**, not a production framework (see its
+[non-goals](https://github.com/ribato22/volante/blob/main/docs/engine.md#project-status--non-goals)) — it
 deliberately avoids adopting orchestration frameworks (LangChain/LiteLLM/CrewAI) internally.

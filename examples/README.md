@@ -1,7 +1,7 @@
 # Examples
 
-Small, runnable scripts demonstrating the Volante library API (see the main
-[README](../README.md#usage) for the full CLI / Web UI / library overview).
+Small, runnable scripts demonstrating the Volante library API (see
+[the full documentation](../docs/engine.md#usage) for the CLI, the Web UI and the library).
 
 - **`fake_provider.py`** — fully offline, no API key needed. Wires
   `volante.providers.fake.FakeProvider` into a `Runtime` by hand and runs one goal

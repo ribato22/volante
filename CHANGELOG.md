@@ -6,13 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- **The README is short.** It had 1,041 lines, and the first command stood on line 174. Now it says in
+  fewer than 200 what Volante is for, how to start, what was measured, and when to use something else.
+  The old text moved to [docs/engine.md](docs/engine.md) in full.
+- [docs/example-runs.md](docs/example-runs.md) shows seven complete runs with a small local model. Three
+  of the answers are wrong, and `--verify` found two of them. In two other runs the answer was right
+  and a check was wrong.
+- When no model is set up, the message links to the list of settings.
+
 ### Fixed
 - **The MCP server starts on computers with an older default Python.** `uvx` runs a package on the
   first Python it finds, and when it is asked for `volante[mcp]` it does not look for a newer one.
   Where the first one is older than 3.11.10, as on Ubuntu 22.04 and Debian 12, the server never
   started. That was so for the Claude Code plugin, the MCPB bundle, the Smithery and MCP Registry
   entries, and every command in the documentation. They now ask for Python 3.12, and `uvx`
-  downloads it when it is missing. If you added the server by hand, put `--python 3.12` in front of
+  downloads it when it is missing, also next to a newer one. Where uv may not download anything,
+  install Python 3.12 first. If you added the server by hand, put `--python 3.12` in front of
   `--from`.
 
 ## [0.12.0] - 2027-01-02

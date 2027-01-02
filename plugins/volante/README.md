@@ -16,7 +16,7 @@ server with `uvx`, which fetches the pinned `volante[mcp]==0.12.0` package from
 PyPI on first use), and at least one provider configured in your environment (e.g.
 `CLAUDE_CODE_ENABLED=1`, `CODEX_ENABLED=1`, `ANTHROPIC_API_KEY`, or an
 `OPENAI_COMPAT_*` endpoint — see the
-[main README](https://github.com/ribato22/volante#providers)).
+[main README](https://github.com/ribato22/volante#connect-your-models)).
 
 ## What it adds
 

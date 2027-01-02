@@ -1,6 +1,6 @@
 {
   // Shared Volante tasks. Run via: Terminal > Run Task…  (or ⌘/Ctrl+Shift+B for the default).
-  // These wrap the same `uv` commands documented in the README — nothing VSCode-specific
+  // These wrap the same `uv` commands documented in docs/engine.md — nothing VSCode-specific
   // is required to use Volante; this is just one-keystroke convenience inside the editor.
   //
   // "type": "process", not "shell". A shell task builds a command LINE, and VS Code

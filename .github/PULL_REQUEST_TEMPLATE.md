@@ -15,4 +15,5 @@
 - [ ] If this touches isolation/sandboxing or the eval scorer: the exact guarantee and its limits
       are stated honestly (see
       [SECURITY.md](https://github.com/ribato22/volante/blob/main/SECURITY.md)) — no overclaiming
-- [ ] README updated if user-facing behavior (CLI flags, env vars, Providers) changed
+- [ ] `docs/engine.md` updated if user-facing behavior (CLI flags, env vars, Providers) changed,
+      and the README too if what it says is no longer true

@@ -244,7 +244,7 @@ def test_every_distribution_launch_pins_the_shipped_mcp_entrypoint() -> None:
         {"type": "positional", "value": "volante-mcp"},
     ]
     # Every pin, not just one: the main README still said 0.9.0 through all of 0.10.0.
-    for path in ("README.md", "mcpb/README.md", "plugins/volante/README.md"):
+    for path in ("README.md", "docs/engine.md", "mcpb/README.md", "plugins/volante/README.md"):
         pins = set(re.findall(r"volante\[mcp\]==[\w.]+", (ROOT / path).read_text(encoding="utf-8")))
         assert pins == {PINNED_MCP_PACKAGE}, path
         # The documented commands too, in the shell and in JSON.
@@ -296,6 +296,63 @@ def test_no_distribution_surface_promises_a_plan_by_default() -> None:
         text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
         if "DAG" in text or "synthesize" in text:
             assert "orchestrate: true" in text or "orchestrate=true" in text, path
+
+
+def test_readme_keeps_the_marker_the_mcp_registry_looks_for() -> None:
+    # README.md is the PyPI description, and publish-mcp.yml looks for this line in it. That job
+    # runs after the upload, so losing the line would cost a version number that is then gone.
+    name = _json("server.json")["name"]
+    assert f"mcp-name: {name}" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+REPO_URL = "https://github.com/ribato22/volante"
+
+
+def _anchors(page: Path) -> set[str]:
+    """The anchors GitHub gives to the headings of a page."""
+    text = re.sub(r"(?ms)^(`{3,}).*?^\1$", "", page.read_text(encoding="utf-8"))
+    return {
+        re.sub(r"[^\w\- ]", "", title.lower()).strip().replace(" ", "-")
+        for title in re.findall(r"(?m)^#{1,6} (.+)$", text)
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "README.md",
+        "docs/engine.md",
+        "docs/README.md",
+        "docs/example-runs.md",
+        "examples/README.md",
+        "mcpb/README.md",
+        "plugins/volante/README.md",
+        ".github/ISSUE_TEMPLATE/feature_request.md",
+        "src/volante/bootstrap.py",
+    ],
+)
+def test_links_into_this_repository_lead_somewhere(name: str) -> None:
+    page = ROOT / name
+    links = re.findall(
+        rf"(?<=\]\()[^)\s]+|{re.escape(REPO_URL)}[^)\s\"]*", page.read_text(encoding="utf-8")
+    )
+    broken = []
+    for link in links:
+        inside = re.fullmatch(rf"{re.escape(REPO_URL)}(?:/(?:blob|tree)/main/([^#]*))?(#.*)?", link)
+        if inside:
+            target, anchor = ROOT / (inside[1] or "README.md"), (inside[2] or "")[1:]
+        elif "://" in link:
+            continue
+        elif name == "README.md":
+            broken.append(f"{link} (PyPI shows this page too, and has no such file)")
+            continue
+        else:
+            path, _, anchor = link.partition("#")
+            target = page.parent / path if path else page
+        # GitHub itself adds `#readme` to the front page of a repository.
+        if not target.exists() or (anchor not in ("", "readme") and anchor not in _anchors(target)):
+            broken.append(link)
+    assert not broken
 
 
 def test_no_vscode_task_interpolates_input_into_a_shell() -> None:

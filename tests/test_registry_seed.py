@@ -295,6 +295,7 @@ def test_no_distribution_surface_ships_a_retired_model_id() -> None:
         root / "mcpb" / "manifest.json",
         root / ".env.example",
         root / "README.md",
+        root / "docs" / "engine.md",
     ]
     offenders = [
         f"{path.name}:{n}"

@@ -1,8 +1,13 @@
 # docs/
 
-This directory holds **internal design and build records**, not user-facing
-documentation. If you're looking for how to install, configure, or use Volante, start
-with the top-level [README](../README.md) instead.
+Start with the top-level [README](../README.md). Two pages here are for users:
+
+- [engine.md](engine.md): the full documentation. Every option, the Web UI, the library, the
+  design, and all measurements.
+- [example-runs.md](example-runs.md): seven complete runs with a small local model, mistakes
+  included.
+
+The other files are **internal design and build records**.
 
 ## docs/claude-code-live-gate.md
 
@@ -32,5 +37,4 @@ the fresh build/smoke-install/registry-validation sequence.
 
 ---
 
-None of the above is required reading to use Volante as a library, CLI, or Web UI — see
-the [top-level README](../README.md) for that.
+None of these records is required reading to use Volante.

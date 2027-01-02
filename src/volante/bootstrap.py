@@ -447,7 +447,7 @@ def _no_providers_configured_message(include_subscription: bool) -> str:
             ", or a subscription CLI agent: CLAUDE_CODE_ENABLED=1 (requires `claude` "
             "logged in) or CODEX_ENABLED=1 CODEX_TIER=3 (requires `codex login`)"
         )
-    return msg + ". See the README Usage section."
+    return msg + ". See https://github.com/ribato22/volante#connect-your-models"
 
 
 def build_providers_from_env(
