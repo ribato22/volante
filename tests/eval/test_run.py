@@ -532,6 +532,19 @@ def test_main_keeps_every_answer_and_what_it_cost(paid, tmp_path, capsys) -> Non
     assert rows[0]["result"]["output"] == "an answer"
 
 
+def test_the_result_file_is_strict_json(paid, tmp_path) -> None:
+    """One repeat has no detectable effect. Python writes that as `Infinity`, which no strict
+    parser reads."""
+    out = tmp_path / "r.json"
+
+    asyncio.run(run.main(["--goal", "roman", "--k", "1", "--json", str(out)]))
+
+    def refuse(constant: str) -> None:
+        pytest.fail(f"{constant} in the result file")
+
+    json.loads(out.read_text(encoding="utf-8"), parse_constant=refuse)
+
+
 def test_main_stops_at_the_cap_and_keeps_the_goals_it_finished(paid, tmp_path, capsys) -> None:
     out = tmp_path / "r.json"
 

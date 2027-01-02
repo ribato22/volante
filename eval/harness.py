@@ -13,6 +13,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from functools import partial
+from math import isfinite
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -979,7 +980,7 @@ def _delta_dict(d: PairedDelta) -> dict[str, Any]:
         "mean": d.mean,
         "ci_low": d.ci_low,
         "ci_high": d.ci_high,
-        "detectable": d.detectable,
+        "detectable": d.detectable if isfinite(d.detectable) else None,
         "significant": d.significant,
     }
 
