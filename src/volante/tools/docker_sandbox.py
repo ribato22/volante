@@ -33,6 +33,12 @@ class DockerSandbox:
     of the macOS subprocess sandbox: --network none (network), mounts only the workspace
     (disk), cgroup limits (memory). Opt-in via sandbox_for()."""
 
+    # Told to the model with the tool, or it spends its turns finding out.
+    limits = (
+        " There is the standard library and nothing else: no pytest, no network, nothing can be"
+        " installed. Each call is a new process, and only files in the current directory are kept."
+    )
+
     def __init__(
         self,
         workspace: Path,

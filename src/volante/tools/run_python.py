@@ -22,7 +22,8 @@ class RunPythonTool:
         self.max_result_chars = max_result_chars
         self.spec = ToolSpec(
             name="run_python",
-            description="Execute Python code in a persistent workspace; returns stdout/stderr.",
+            description="Execute Python code in a persistent workspace; returns stdout/stderr."
+            + getattr(sandbox, "limits", ""),
             input_schema={
                 "type": "object",
                 "properties": {"code": {"type": "string"}},

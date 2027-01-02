@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from volante.tools.docker_sandbox import DockerSandbox
 from volante.tools.run_python import RunPythonTool
 from volante.tools.sandbox import Sandbox
 
@@ -59,3 +60,12 @@ async def test_reports_sandbox_output_limit(tmp_path: Path) -> None:
 
     assert "exit=output_limit" in out
     assert "sandbox output truncated" in out
+
+
+def test_the_model_hears_what_the_docker_sandbox_lacks(tmp_path) -> None:
+    """Nobody said so. A model spent six of its eight turns looking for pytest."""
+    isolated = RunPythonTool(DockerSandbox(tmp_path)).spec.description
+    on_this_machine = RunPythonTool(Sandbox(tmp_path)).spec.description
+
+    assert "no pytest, no network" in isolated
+    assert "pytest" not in on_this_machine
