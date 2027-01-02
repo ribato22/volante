@@ -40,9 +40,10 @@ _WHOLE_FILES = (
 # For a task with tools. A worker that took its workspace for the delivery described the files
 # it had written, and the next one found none of them.
 _HAND_OVER = (
-    "Only your final message is passed on, not the files that you write with a tool. Put the "
-    "complete contents of every file you made or changed in that message. Files of earlier "
-    "workers reach you only as text in your task, never on disk. "
+    "Only your final message is passed on, not the files that you write with a tool. Put in it the "
+    "complete contents of every file that your task asks for, and of every earlier file that you "
+    "corrected. Leave out unchanged copies. Files of earlier workers reach you only as text in "
+    "your task, never on disk. "
 )
 
 
