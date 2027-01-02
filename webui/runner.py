@@ -29,8 +29,9 @@ async def stream_events(
     """Run the goal and yield UI events as they happen.
 
     One model call (``runtime.aanswer``) by default, which yields ``phase`` deltas of the
-    answer and then the result. ``orchestrate`` runs the planned DAG
-    (``runtime.aexecute``) instead, and the rest of this describes that.
+    answer and then the result. When a Python file in it does not parse, the last delta says
+    so, and the result holds the corrected answer if there is one. ``orchestrate`` runs the
+    planned DAG (``runtime.aexecute``) instead, and the rest of this describes that.
 
     Bridges the engine's synchronous ``on_text`` / ``on_worker_text`` callbacks to
     an ``asyncio.Queue`` that this async generator drains — so planning, per-task
@@ -64,6 +65,8 @@ async def stream_events(
     stage = {"workers": False, "synthesis": False}
 
     def on_text(delta: str) -> None:
+        if not delta:
+            return  # the engine only asks whether to go on
         # on_text streams both planning and synthesis; once a worker has run, the
         # next on_text delta is the synthesis phase — emit its boundary once.
         if stage["workers"] and not stage["synthesis"]:

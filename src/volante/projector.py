@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from volante.blackboard import Blackboard
 from volante.registry import Registry
-from volante.types import CanonicalRequest, InvalidGoalError, Task, text
+from volante.types import (
+    CanonicalMessage,
+    CanonicalRequest,
+    InvalidGoalError,
+    Task,
+    TextBlock,
+    text,
+)
 
 _BUDGET_MARGIN = 0.85
 _CHARS_PER_TOKEN = 4
@@ -95,8 +104,10 @@ class Projector:
     def __init__(self, registry: Registry) -> None:
         self.registry = registry
 
-    def project_goal(self, goal: str, model_id: str) -> CanonicalRequest:
-        """The prompt of a one-call run: the goal, once and whole.
+    def project_goal(
+        self, goal: str, model_id: str, follow_up: Sequence[CanonicalMessage] = ()
+    ) -> CanonicalRequest:
+        """The prompt of a one-call run: the goal, once and whole, and what was said since.
 
         Raises ``InvalidGoalError`` when the model cannot hold it. An answer to a goal
         with its middle cut out reads like any other answer.
@@ -105,13 +116,20 @@ class Projector:
         system = f"{_WHOLE_FILES}Respond in the same language as the task."
         max_tokens = min(model.max_output_tokens, max(1, model.context_window // 2))
         room = model_input_char_budget(model.context_window, max_tokens) - len(system) - 2
-        if len(goal) > room:
+        supplied = len(goal) + sum(
+            len(block.text)
+            for message in follow_up
+            for block in message.content
+            if isinstance(block, TextBlock)
+        )
+        if supplied > room:
             raise InvalidGoalError(
-                f"goal does not fit a {model.context_window}-token context: "
-                f"{len(goal)} characters supplied, {max(room, 0)} available"
+                f"goal {'and answer do' if follow_up else 'does'} not fit a "
+                f"{model.context_window}-token context: "
+                f"{supplied} characters supplied, {max(room, 0)} available"
             )
         return CanonicalRequest(
-            messages=[text("system", system), text("user", goal)],
+            messages=[text("system", system), text("user", goal), *follow_up],
             max_tokens=max_tokens,
             context_window=model.context_window,
         )

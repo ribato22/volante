@@ -11,12 +11,14 @@ contract it must not break while doing so.
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
 from dataclasses import replace
 
 import pytest
 
 from volante.bootstrap import make_direct_runtime_factory
+from volante.breaker import BREAKER
 from volante.cost import CostMeter
 from volante.direct import answer_directly
 from volante.projector import Projector
@@ -405,6 +407,197 @@ async def test_a_broken_verify_callback_cannot_fail_a_good_run() -> None:
     assert result.checks is None
 
 
+# --- a Python file that does not parse is sent back once -------------------------- #
+# One call failed one goal of 19 in January 2027: an example in a docstring held the quotes that
+# end it, so the whole file was no Python. Which answers count as such is in test_syntax_check.py.
+
+BROKEN = '''```python
+def parse(line):
+    """Split a line.
+
+    >>> parse('"say ""hi"""')
+    """
+    return line
+```
+'''
+FIXED = BROKEN.replace('""hi"""', "hi")
+
+
+class _Answers(_Provider):
+    """Gives its replies in turn: a text, an error, or a text with its stop reason."""
+
+    def __init__(self, *replies: str | Exception | tuple[str, str]) -> None:
+        super().__init__("m", "")
+        self._replies = list(replies)
+        self.requests: list[CanonicalRequest] = []
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        self.requests.append(req)
+        reply = self._replies.pop(0)
+        self._reply, self._stop_reason = reply if isinstance(reply, tuple) else (reply, "end_turn")
+        return await super().complete(req)
+
+    async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
+        response = await self.complete(req)
+        on_text(response.content[0].text)
+        return response
+
+
+async def test_a_file_that_does_not_parse_is_sent_back_once() -> None:
+    p = _Answers(BROKEN, FIXED)
+
+    result = await _run({"m": p}, [_model("m")])
+
+    assert (result.status, result.final, p.calls) == ("success", FIXED, 2)
+    assert result.partial_artifacts["direct"] == FIXED
+    assert result.usage_total["m"].completion_tokens == 10, "the second call is billed too"
+    assert "asked again" in result.capability_notice
+    *first, answer, correction = p.requests[1].messages
+    assert first == p.requests[0].messages
+    assert (answer.role, answer.content[0].text) == ("assistant", BROKEN)
+    assert correction.role == "user"
+    assert """>>> parse('"say ""hi\"""')""" in correction.content[0].text, "the line itself"
+    assert "every file and every other code block" in correction.content[0].text, "what is checked"
+    version = f"Python {sys.version_info.major}.{sys.version_info.minor} "
+    assert version in correction.content[0].text, "newer syntax is no mistake everywhere"
+    assert version in result.capability_notice
+
+
+@pytest.mark.parametrize(
+    ("second", "why"),
+    [
+        (ProviderError("overloaded", retryable=True), "overloaded"),
+        (TimeoutError(), "time limit"),
+        ("  ", "empty"),
+        ((FIXED, "max_tokens"), "max_tokens"),
+        (BROKEN, "does not parse either"),
+        ("```python\ndef unparse(line):\n    return line\n```\n", "left out parse"),
+        (OSError("No such file: claude"), "No such file"),
+        (RuntimeError(), "RuntimeError"),
+    ],
+    ids=[
+        "outage",
+        "timeout",
+        "blank",
+        "cut off",
+        "still broken",
+        "function lost",
+        "no command",
+        "no text",
+    ],
+)
+async def test_a_second_answer_that_is_no_better_changes_nothing(second, why) -> None:
+    m, other = _Answers(BROKEN, second), _Provider("other", FIXED)
+
+    result = await _run({"m": m, "other": other}, [_model("m", 4), _model("other", 1)])
+
+    assert (result.status, result.final) == ("success", BROKEN)
+    assert (m.calls, other.calls) == (2, 0)
+    assert "cannot parse a file in this answer" in result.capability_notice
+    assert why in result.capability_notice
+
+
+async def test_the_second_call_has_the_same_limits_as_the_first() -> None:
+    class Hangs(_Answers):
+        async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+            if self.requests:
+                await asyncio.sleep(30)
+            return await super().complete(req)
+
+    started = time.perf_counter()
+    result = await _run({"m": Hangs(BROKEN, FIXED)}, [_model("m")], call_timeout=0.2)
+
+    assert time.perf_counter() - started < 10
+    assert (result.status, result.final) == ("success", BROKEN)
+    assert "no answer before the time limit" in result.capability_notice
+
+
+async def test_an_outage_during_the_second_call_counts_for_the_breaker() -> None:
+    outage = ProviderError("down", retryable=True, status=503)
+
+    await _run({"m": _Answers(BROKEN, outage)}, [_model("m")])
+
+    assert BREAKER.status("m")["consecutive_failures"] == 1
+
+
+async def test_an_answer_that_is_too_long_to_send_back_is_not_sent() -> None:
+    """A local server would cut the request without a word, and answer what is left."""
+    p = _Answers(BROKEN + "x" * 2_000)
+    small = replace(_model("m"), context_window=1_500, max_output_tokens=750)
+
+    result = await _run({"m": p}, [small])
+
+    assert (result.status, p.calls) == ("success", 1)
+    assert "cannot parse a file in this answer" in result.capability_notice
+    assert "1500-token context" in result.capability_notice
+
+
+async def test_the_reader_of_a_stream_is_told_why_it_goes_on() -> None:
+    """The second answer is not shown: two long ones in a row are hard to tell apart."""
+    shown: list[str] = []
+
+    result = await _run({"m": _Answers(BROKEN, FIXED)}, [_model("m")], on_text=shown.append)
+
+    assert result.final == FIXED
+    assert shown[0] == BROKEN
+    assert "does not parse" in "".join(shown[1:])
+    assert FIXED not in "".join(shown)
+
+
+async def test_a_caller_that_stops_there_gets_the_first_answer() -> None:
+    p = _Answers(BROKEN, FIXED)
+
+    result = await _run({"m": p}, [_model("m")], on_text=lambda text: "does not parse" in text)
+
+    assert (result.status, result.final, p.calls) == ("success", BROKEN, 1)
+
+
+async def test_a_caller_can_stop_while_the_second_answer_is_written() -> None:
+    class Stoppable(_Answers):
+        async def stream(self, req: CanonicalRequest, on_text) -> CanonicalResponse:
+            response = await self.complete(req)
+            stopped = on_text(response.content[0].text)
+            return replace(response, stop_reason="early_stop") if stopped else response
+
+    p, stop = Stoppable(BROKEN, FIXED), lambda text: len(p.requests) == 2
+
+    result = await _run({"m": p}, [_model("m")], on_text=stop)
+
+    assert (result.status, result.final, p.calls) == ("success", BROKEN, 2)
+
+
+async def test_a_reader_that_is_gone_does_not_cost_the_answer() -> None:
+    """The Web UI raises when its browser no longer reads."""
+
+    def show(text: str) -> None:
+        if "does not parse" in text:
+            raise RuntimeError("UI stream consumer is too slow")
+
+    result = await _run({"m": _Answers(BROKEN, FIXED)}, [_model("m")], on_text=show)
+
+    assert (result.status, result.final) == ("success", BROKEN)
+    assert "too slow" in result.capability_notice
+
+
+async def test_code_quoted_from_the_goal_costs_no_second_call() -> None:
+    p = _Answers(f"Python stops here:\n\n{BROKEN}\nEscape the quotes.")
+
+    result = await _run({"m": p}, [_model("m")], goal=f"Why does this fail?\n\n{BROKEN}")
+
+    assert (p.calls, result.capability_notice) == (1, None)
+
+
+async def test_verify_checks_the_corrected_answer() -> None:
+    seen: list[str] = []
+
+    async def verify(goal: str, final: str, run_id: str) -> None:
+        seen.append(final)
+
+    await _run({"m": _Answers(BROKEN, FIXED)}, [_model("m")], verify=verify)
+
+    assert seen == [FIXED]
+
+
 # --- the same path, the way every surface reaches it ---------------------------- #
 # CLI, MCP and the Web UI all go through Runtime.aanswer. It has to keep what aexecute
 # promised those callers: one goal per Runtime, the subscription cap, an honest call
@@ -451,6 +644,18 @@ async def test_one_call_stays_inside_the_subscription_cap(monkeypatch) -> None:
     assert result.final == "answer"
     assert sub.calls == 0
     assert result.subscription_calls == 0
+
+
+async def test_a_correction_stays_inside_the_subscription_cap(monkeypatch) -> None:
+    sub, models = _Answers(BROKEN, FIXED), [_model("m", 4, "plan_included")]
+    result = await _runtime({"m": sub}, models).aanswer("g")
+    assert (result.final, result.subscription_calls) == (FIXED, 2)
+
+    monkeypatch.setenv("VOLANTE_MAX_SUBSCRIPTION_CALLS", "1")
+    sub = _Answers(BROKEN, FIXED)
+    result = await _runtime({"m": sub}, models).aanswer("g")
+    assert (result.status, result.final, sub.calls) == ("success", BROKEN, 1)
+    assert "subscription cap" in result.capability_notice
 
 
 async def test_the_detectors_own_call_is_counted_and_capped(monkeypatch) -> None:
@@ -541,6 +746,15 @@ async def test_one_call_says_when_its_zero_is_not_a_price() -> None:
 
     result = await _runtime(providers, models).aanswer("g")
 
+    assert "UNPRICED for m:" in result.capability_notice
+
+
+async def test_a_correction_and_a_missing_price_are_both_told() -> None:
+    models = [replace(_model("m"), provider="openai_compat")]
+
+    result = await _runtime({"m": _Answers(BROKEN, FIXED)}, models).aanswer("g")
+
+    assert "asked again" in result.capability_notice
     assert "UNPRICED for m:" in result.capability_notice
 
 

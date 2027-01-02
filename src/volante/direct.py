@@ -10,7 +10,8 @@ WHICH MODEL answers: +0.462 moving from gpt-4o-mini to gpt-4o on the same goal.
 
 So this keeps the part that pays and drops the part that does not. The router still does
 its job: hard capabilities are enforced, the eligible models are ranked on metadata and
-evaluation evidence, and the decision is recorded. Then the chosen model answers, once.
+evaluation evidence, and the decision is recorded. Then the chosen model answers, once. It is
+asked a second time only when a Python file in its answer does not parse.
 
 It is not a lesser mode for easy goals. It is the shape the measurements support, and
 orchestration remains available for the work that genuinely needs a tool loop — which a
@@ -20,6 +21,7 @@ single call cannot do at all, and which is the one thing this path gives up.
 from __future__ import annotations
 
 import asyncio
+import functools
 import math
 import time
 import uuid
@@ -39,7 +41,16 @@ from volante.providers.base import (
 )
 from volante.registry import Registry
 from volante.router import NoEligibleModelError, Router
-from volante.types import InvalidGoalError, RunResult, Task, TextBlock, validate_goal
+from volante.syntax_check import correct_once
+from volante.types import (
+    CanonicalMessage,
+    CanonicalRequest,
+    InvalidGoalError,
+    RunResult,
+    Task,
+    TextBlock,
+    validate_goal,
+)
 
 # The goal becomes one task so the router sees what it always sees. `medium` rather
 # than a guess: the planner's own difficulty labels were measured and carry no signal
@@ -73,6 +84,10 @@ async def answer_directly(
     in the trace and the next ranked one is asked. When none answers, the failed result
     still carries what the calls cost and, in ``partial_artifacts["direct"]``, the text of
     the best-ranked cut-off answer.
+
+    When a Python file in the answer does not parse, the same model gets its answer back with
+    the error, once. ``capability_notice`` says what came of it. A second answer that is no
+    better, or that never came, leaves the first one as the result.
 
     ``call_timeout`` limits one model call, in seconds, from start to finish. By default
     only the provider's own limits apply: one call is the whole answer, and a total limit
@@ -110,6 +125,38 @@ async def answer_directly(
 
     last_error: Exception | None = None
     partial: dict[str, str] = {}
+
+    async def call(model_id: str, req: CanonicalRequest, show: Any) -> str:
+        """Make one metered call and return its whole text, or raise why there is none."""
+        req.run_id = run_id
+        req.task_id = task.id
+        try:
+            if before_call is not None:
+                before_call(model_id)
+            resp = await asyncio.wait_for(
+                call_provider(providers[model_id], req, show), timeout=call_timeout
+            )
+            note_success(model_id)
+            # Metered before the answer is judged: a cut-off or blank one is billed too.
+            cost_meter.add(model_id, resp.usage, cost_usd=resp.cost_usd)
+            final = "".join(b.text for b in resp.content if isinstance(b, TextBlock))
+            if final.strip():
+                partial.setdefault("direct", final)
+            ensure_complete_response(resp, phase="direct")
+            if not final.strip():
+                # Same rule as every other phase: a blank completion is a candidate
+                # failure, not an answer, so the next ranked model gets a turn.
+                raise EmptyOutputError(phase="direct model")
+            return final
+        except (ProviderError, TimeoutError) as exc:
+            if isinstance(exc, TimeoutError) and not exc.args:
+                exc.args = ("no answer before the time limit",)  # asyncio's has no text
+            note_failure(model_id, exc)
+            raise
+
+    async def ask_again(model_id: str, follow_up: list[CanonicalMessage], show: Any) -> str:
+        return await call(model_id, projector.project_goal(goal, model_id, follow_up), show)
+
     for model_id in decision.ranked_model_ids:
         if model_id not in providers:
             continue
@@ -135,30 +182,10 @@ async def answer_directly(
                 }
             )
             continue
-        req.run_id = run_id
-        req.task_id = task.id
         try:
-            if before_call is not None:
-                before_call(model_id)
-            resp = await asyncio.wait_for(
-                call_provider(providers[model_id], req, on_text), timeout=call_timeout
-            )
-            note_success(model_id)
-            # Metered before the answer is judged: a cut-off or blank one is billed too.
-            cost_meter.add(model_id, resp.usage, cost_usd=resp.cost_usd)
-            final = "".join(b.text for b in resp.content if isinstance(b, TextBlock))
-            if final.strip():
-                partial.setdefault("direct", final)
-            ensure_complete_response(resp, phase="direct")
-            if not final.strip():
-                # Same rule as every other phase: a blank completion is a candidate
-                # failure, not an answer, so the next ranked model gets a turn.
-                raise EmptyOutputError(phase="direct model")
+            final = await call(model_id, req, on_text)
         except (ProviderError, TimeoutError) as exc:
-            if isinstance(exc, TimeoutError) and not exc.args:
-                exc.args = ("no answer before the time limit",)  # asyncio's has no text
             last_error = exc
-            note_failure(model_id, exc)
             trace["fallback_events"].append(
                 {
                     "model_id": model_id,
@@ -170,6 +197,9 @@ async def answer_directly(
                 break  # the caller's on_text asked to stop; another model is not wanted
             continue
         trace["executed_model_id"] = model_id
+        final, notice = await correct_once(
+            goal, final, functools.partial(ask_again, model_id), on_text
+        )
         checks = None
         if verify is not None:
             try:
@@ -192,6 +222,7 @@ async def answer_directly(
             checks=checks,
             routing_decisions={"__direct__": trace},
             cost_estimated=cost_meter.has_estimated(),
+            capability_notice=notice,
         )
 
     skipped = {event["model_id"]: event["message"] for event in trace["fallback_events"]}

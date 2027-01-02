@@ -288,6 +288,76 @@ async def test_synthesis_phase_has_a_hard_deadline() -> None:
     assert result.error_code == "phase_timeout"
 
 
+_OPEN_BRACKET = "```python\nimport os\n\nprint(os.name\n```"
+_CLOSED_BRACKET = "```python\nimport os\n\nprint(os.name)\n```"
+
+
+def _correcting_runtime(provider: _Provider, **kwargs) -> Runtime:
+    """A run whose synthesis is made by ``provider``."""
+    meter = CostMeter()
+    registry = Registry([_model("m")])
+    return Runtime(
+        _Supervisor([Task(id="task", description="work", type="code", mode="one_shot")]),
+        _RankedRouter(["m"]),
+        Projector(registry),
+        Worker({"m": _Provider("worker", [_response("artifact", "m")])}, meter),
+        Synthesizer(provider, "m", meter),
+        registry,
+        meter,
+        **kwargs,
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_orchestrated_run_says_that_its_answer_was_corrected() -> None:
+    answers = [_response(_OPEN_BRACKET, "m"), _response(_CLOSED_BRACKET, "m")]
+    shown: list[str] = []
+
+    runtime = _correcting_runtime(_Provider("m", answers), capability_notice="No sandbox.")
+    result = await runtime.aexecute("goal", on_text=shown.append)
+
+    assert (result.status, result.final) == ("success", _CLOSED_BRACKET)
+    assert "asked again" in result.capability_notice
+    assert result.capability_notice.endswith("No sandbox.")
+    assert _OPEN_BRACKET in "".join(shown)
+    assert _CLOSED_BRACKET not in "".join(shown), "two answers in a row, and no word about why"
+    assert "does not parse" in "".join(shown)
+
+
+class _AnswersOnce(_Provider):
+    """The first call is answered. The later ones never return."""
+
+    async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
+        if self.calls:
+            await asyncio.Event().wait()
+        return await super().complete(req)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failover", [False, True])
+async def test_a_correction_that_runs_out_of_time_leaves_the_complete_answer(failover) -> None:
+    provider = _AnswersOnce("m", [_response(_OPEN_BRACKET, "m")])
+    phases = {"phase_providers": {"m": provider}, "synthesis_model_ids": ["m"]} if failover else {}
+
+    result = await _correcting_runtime(provider, synthesis_timeout=0.2, **phases).aexecute("goal")
+
+    assert (result.status, result.final) == ("success", _OPEN_BRACKET)
+    assert "time limit" in result.capability_notice
+
+
+@pytest.mark.asyncio
+async def test_a_run_without_an_answer_does_not_take_the_one_of_an_earlier_run() -> None:
+    """Nobody should share a synthesizer between two runs. Nothing stops them either."""
+    earlier = _correcting_runtime(_AnswersOnce("m", [_response(_CLOSED_BRACKET, "m")]))
+    later = _correcting_runtime(_Provider("unused", []), synthesis_timeout=0.2)
+    later.synthesizer = earlier.synthesizer
+    assert (await earlier.aexecute("goal")).final == _CLOSED_BRACKET
+
+    result = await later.aexecute("another goal")
+
+    assert (result.status, result.final) == ("failed", None)
+
+
 @pytest.mark.asyncio
 async def test_planning_provider_outage_falls_back_with_auditable_trace() -> None:
     meter = CostMeter()

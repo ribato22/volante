@@ -733,8 +733,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(_summary_json(result, registry))
         else:
-            if result.final and str(result.final).strip() != "".join(collected).strip():
-                print("\n\nFINAL:\n" + str(result.final).strip())
+            final = str(result.final or "").strip()
+            # A stream that began with the whole answer went on with no more than a note about it.
+            if final and not "".join(collected).strip().startswith(final):
+                print("\n\nFINAL:\n" + final)
             elif collected:
                 print("\n")  # the answer, or what there was of it, is already on screen
             elif result.partial_text:

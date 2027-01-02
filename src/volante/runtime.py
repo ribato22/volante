@@ -179,6 +179,7 @@ class Runtime:
         self.available_tool_names = normalized_tool_names
         # Carried into every RunResult so a degraded run is visible in-band.
         self.capability_notice = capability_notice
+        self._answer_notice: str | None = None
         self._task_errors: dict[str, tuple[str, str]] = {}
         self._routing_decisions: dict[str, dict[str, Any]] = {}
         self._agentic_has_physical_gate = False
@@ -434,9 +435,8 @@ class Runtime:
         on_text: Callable[[str], None] | None,
     ) -> str:
         if not self._synthesis_model_ids:
-            return await asyncio.wait_for(
-                self.synthesizer.synthesize(goal, bb, on_text),
-                timeout=self.synthesis_timeout,
+            return await self._synthesize_within(
+                self.synthesis_timeout, self.synthesizer, goal, bb, on_text
             )
 
         model_ids = self._synthesis_model_ids
@@ -466,10 +466,7 @@ class Runtime:
                     deadline,
                     len(model_ids) - index,
                 )
-                final = await asyncio.wait_for(
-                    component.synthesize(goal, bb, on_text),
-                    timeout=timeout,
-                )
+                final = await self._synthesize_within(timeout, component, goal, bb, on_text)
             except Exception as error:  # noqa: BLE001 - classified phase failover
                 last_error = error
                 reason = self._phase_fallback_reason(error, phase="synthesis")
@@ -491,6 +488,29 @@ class Runtime:
             return final
         assert last_error is not None
         raise last_error
+
+    async def _synthesize_within(
+        self,
+        timeout: float,
+        component: SynthesisStrategy,
+        goal: str,
+        bb: Blackboard,
+        on_text: Callable[[str], None] | None,
+    ) -> str:
+        """Synthesize with a time limit that cannot cost an answer which is already complete."""
+        try:
+            final = await asyncio.wait_for(component.synthesize(goal, bb, on_text), timeout=timeout)
+        except TimeoutError:
+            answered = getattr(component, "answered", None)
+            if answered is None:
+                raise
+            self._answer_notice = (
+                "A Python file in this answer does not parse. Not corrected: the time limit of "
+                "synthesis came first."
+            )
+            return answered
+        self._answer_notice = getattr(component, "notice", None)
+        return final
 
     def _remember_task_error(
         self, task_id: str, error: Exception | None, *, code: str | None = None
@@ -1167,16 +1187,17 @@ class Runtime:
         )
 
     def _run_notice(self) -> str | None:
-        """What a reader needs to know to trust this result: a withheld tool, a missing price."""
+        """What a reader needs to know to trust this result: a file that did not parse, a
+        withheld tool, a missing price."""
+        notices = [self._answer_notice, self.capability_notice]
         unpriced = self.cost_meter.unpriced_models(self.registry)
-        if not unpriced:
-            return self.capability_notice
-        price = (
-            f"Cost is UNPRICED for {', '.join(unpriced)}: no rate is configured, so billed_usd "
-            "counts these calls as $0.00 whatever your provider charges. Set the matching "
-            "*_COST_IN / *_COST_OUT to your provider's published rate."
-        )
-        return f"{self.capability_notice} {price}" if self.capability_notice else price
+        if unpriced:
+            notices.append(
+                f"Cost is UNPRICED for {', '.join(unpriced)}: no rate is configured, so "
+                "billed_usd counts these calls as $0.00 whatever your provider charges. Set the "
+                "matching *_COST_IN / *_COST_OUT to your provider's published rate."
+            )
+        return " ".join(filter(None, notices)) or None
 
     def _start_run(self) -> None:
         """Arm the per-run state, whichever path the run takes."""
@@ -1219,6 +1240,8 @@ class Runtime:
     ) -> RunResult:
         """Answer in ONE call: the router still picks the model, nothing is planned.
 
+        A second call follows only when a Python file in the answer does not parse.
+
         What the CLI, the MCP server and the Web UI do by default. Use :meth:`aexecute`
         when the goal needs a tool (run code, read a file, fetch a URL): one call has none.
 
@@ -1250,6 +1273,7 @@ class Runtime:
             model_ids=model_ids,
         )
         result.subscription_calls = self._sub_calls
+        self._answer_notice = result.capability_notice
         result.capability_notice = self._run_notice()
         return result
 

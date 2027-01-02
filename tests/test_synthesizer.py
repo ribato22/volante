@@ -5,7 +5,7 @@ import pytest
 from volante.blackboard import Blackboard
 from volante.cost import CostMeter
 from volante.projector import PHASE_MAX_OUTPUT_TOKENS
-from volante.providers.base import IncompleteOutputError
+from volante.providers.base import IncompleteOutputError, ProviderError
 from volante.providers.fake import FakeProvider
 from volante.synthesizer import Synthesizer
 from volante.types import (
@@ -422,20 +422,23 @@ class _SequenceProvider:
 
     name = "seq"
 
-    def __init__(self, answers: list[str]) -> None:
+    def __init__(self, answers: list[str | Exception]) -> None:
         self._answers = list(answers)
         self.calls = 0
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         self.calls += 1
-        return _resp(self._answers.pop(0))
+        answer = self._answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return _resp(answer)
 
 
 _BROKEN = '```python\ndef f():\n    return 1\n\nREADME = """\n# docs\n```\n'
 _GOOD = "```python\ndef f():\n    return 1\n```\n\n```markdown\n# docs\n```\n"
 
 
-async def _synthesize_with(answers: list[str]) -> tuple[str, int]:
+async def _synthesize_with(answers: list[str | Exception]) -> tuple[str, int]:
     provider = _SequenceProvider(answers)
     synth = Synthesizer(provider, "m", CostMeter())
     synth.set_model_limits(context_window=128_000, max_output_tokens=4_096)
@@ -474,6 +477,13 @@ async def test_a_still_broken_retry_never_returns_something_worse() -> None:
 
     assert calls == 2
     assert final == _BROKEN
+
+
+async def test_a_correction_that_fails_does_not_cost_the_first_answer() -> None:
+    """It ended the synthesis, and the answer that was already there was lost with it."""
+    final, calls = await _synthesize_with([_BROKEN, ProviderError("overloaded", retryable=True)])
+
+    assert (final, calls) == (_BROKEN, 2)
 
 
 async def test_a_non_python_answer_is_never_syntax_checked() -> None:

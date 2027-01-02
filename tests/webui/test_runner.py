@@ -78,6 +78,25 @@ async def test_closing_stream_cancels_expensive_runtime() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_empty_text_is_not_sent_to_the_browser() -> None:
+    """With each piece of a second answer, Volante only asks whether to go on."""
+    from volante.types import RunResult
+
+    class _Corrected:
+        async def aanswer(self, goal, on_text=None):
+            on_text("first")
+            for _ in range(1000):
+                on_text("")
+            return RunResult(
+                status="success", final="second", partial_artifacts={}, failed_task=None
+            )
+
+    events = [ev async for ev in stream_events(_Corrected(), "g")]
+
+    assert [e["type"] for e in events] == ["phase", "result"]
+
+
+@pytest.mark.asyncio
 async def test_result_event_carries_the_estimate_flag() -> None:
     # The browser can only mark inferred amounts if the terminal event ships the flag.
     make = demo_runtime_factory()

@@ -111,7 +111,8 @@ async def run_goal(
 ) -> dict[str, Any]:
     """Answer ``goal`` and return a JSON-serializable result.
 
-    One routed model call unless ``orchestrate`` asks for the planned task DAG.
+    One routed model call, or two when a Python file in the first answer does not parse,
+    unless ``orchestrate`` asks for the planned task DAG.
     ``runtime_factory`` is injectable for testing; when omitted, providers are read
     from the environment. ``verify`` runs the engine's opt-in answer detector (one
     extra model call + a sandbox run, billed like any other) and returns its report
@@ -250,7 +251,8 @@ def build_server(runtime_factory: Callable[[], Any] | None = None) -> Any:
         """Send GOAL to one of the configured models and return its answer plus status,
         cost and route evidence. Volante filters hard capability mismatches, then picks the
         best predicted fit using configured metadata and optional evaluation evidence.
-        One model call by default. The model sees only GOAL: include everything it needs.
+        One model call by default, and a second one when a Python file in the answer does not
+        parse. The model sees only GOAL: include everything it needs.
 
         `orchestrate` (default false) plans a task DAG, routes each sub-task, runs them
         one-shot or in an agentic tool loop, and synthesizes one answer. Set it to true

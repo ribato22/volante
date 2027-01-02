@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import ast
-import re
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
@@ -14,6 +12,7 @@ from volante.providers.base import (
     call_provider,
     ensure_complete_response,
 )
+from volante.syntax_check import correct_once
 from volante.types import CanonicalMessage, CanonicalRequest, TextBlock, text
 
 
@@ -55,33 +54,6 @@ _FILE_LAYOUT_RULE = (
 )
 
 
-_PYTHON_FENCE = re.compile(
-    r"```[^\S\r\n]*python[^\S\r\n]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL
-)
-
-_SYNTAX_CORRECTION = (
-    "Your previous answer contains a ```python block that is not valid Python: "
-    "{error}. Send the complete answer again, corrected. Keep every file, but a "
-    "```python block must contain ONLY Python — move any README or prose into its own "
-    "separate block."
-)
-
-
-def _first_unparsable_python_block(answer: str) -> str | None:
-    """The syntax error of the first ```python block that does not parse, else None.
-
-    Only blocks the model itself tagged `python` are checked: the goal may not be about
-    Python at all, and inferring that would be guessing. Tagging the fence is a claim,
-    and this verifies the claim.
-    """
-    for match in _PYTHON_FENCE.finditer(answer):
-        try:
-            ast.parse(match.group(1))
-        except SyntaxError as exc:
-            return f"{exc.msg} (line {exc.lineno})"
-    return None
-
-
 def _trim(content: str, budget: int, label: str) -> str:
     if len(content) <= budget:
         return content
@@ -114,6 +86,9 @@ class Synthesizer:
         self._context_window = _DEFAULT_CONTEXT_WINDOW
         self._max_output_tokens = PHASE_MAX_OUTPUT_TOKENS
         self._before_call: Callable[[str], None] | None = None
+        # For the Runtime: the first complete answer, and what there is to say about it.
+        self.answered: str | None = None
+        self.notice: str | None = None
 
     def set_call_gate(self, before_call: Callable[[str], None] | None) -> None:
         self._before_call = before_call
@@ -236,35 +211,16 @@ class Synthesizer:
         bb: Blackboard,
         on_text: Callable[[str], None] | None = None,
     ) -> str:
+        self.answered = self.notice = None
         instruction, prompt, output_tokens = self._build_prompt(goal, bb)
         messages = [text("system", instruction), text("user", prompt)]
-        final = await self._call(messages, output_tokens, on_text)
+        self.answered = await self._call(messages, output_tokens, on_text)
 
-        # VERIFY THE MODEL'S OWN CLAIM, once. Telling it how to lay files out helps and
-        # cannot guarantee: with the layout rule in place a measured 1 run in 8 still
-        # emitted a block labelled ```python that does not parse — usually a README
-        # appended inside it. Nothing downstream can recover that, and the failure is
-        # invisible until someone runs the file, which for a caller who just wants
-        # working output is the worst possible moment.
-        #
-        # Narrow on purpose: this is not a code reviewer and does not know Python is
-        # wanted. It checks only what the model ASSERTED by tagging the fence, which is
-        # the same shape of guarantee as ensure_complete_response — verify the
-        # provider's claim about its own output, do not judge the content. One retry,
-        # so a persistently broken model costs one extra call, not a loop.
-        broken = _first_unparsable_python_block(final)
-        if broken is not None:
-            repaired = await self._call(
-                [
-                    *messages,
-                    text("assistant", final),
-                    text("user", _SYNTAX_CORRECTION.format(error=broken)),
-                ],
-                output_tokens,
-                on_text,
-            )
-            if _first_unparsable_python_block(repaired) is None:
-                return repaired
-            # Still broken: return the FIRST answer. The retry is an attempt to
-            # improve, never a reason to hand back something worse.
+        # The layout rule helps and cannot guarantee, so the Python in the answer is checked.
+        final, self.notice = await correct_once(
+            goal,
+            self.answered,
+            lambda extra, show: self._call([*messages, *extra], output_tokens, show),
+            on_text,
+        )
         return final

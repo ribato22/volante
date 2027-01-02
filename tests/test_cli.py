@@ -704,11 +704,14 @@ class _Spy:
         self.error: Exception | None = None
         self.stop_reason = "end_turn"
         self.text = "answer"
+        self.later: list[str] = []  # what it answers after `text`
 
     async def complete(self, req: CanonicalRequest) -> CanonicalResponse:
         self.calls += 1
         if self.error is not None:
             raise self.error
+        if self.calls > 1 and self.later:
+            self.text = self.later.pop(0)
         return CanonicalResponse(
             content=[TextBlock(text=self.text)],
             usage=Usage(prompt_tokens=3, completion_tokens=5),
@@ -824,6 +827,24 @@ def test_final_follows_a_stream_that_held_more_than_the_answer(monkeypatch, caps
     assert cli.main(["do it"]) == 0
 
     assert "\n\nFINAL:\nthe whole answer\nstatus: success\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("second", "shown"), [("def f(): ...", 1), ("def f(", 0)])
+def test_only_a_corrected_answer_is_printed_after_the_stream(
+    monkeypatch, capsys, second, shown
+) -> None:
+    """A correction that failed left the first answer, and that one is already on screen."""
+    first = "```python\nimport os\n\ndef f(:\n```"
+    spy = _inventory(monkeypatch, _tiered("m", 3))["m"]
+    spy.text, spy.later = first, [f"```python\nimport os\n\n{second}\n```"]
+
+    assert cli.main(["do it"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith(first + "\n")
+    assert out.count(first) == 1
+    assert out.count("\n\nFINAL:\n") == out.count(second + "\n```\nstatus:") == shown
+    assert "\nnotice: " in out
 
 
 def test_the_summary_of_a_failed_stream_starts_on_its_own_line(monkeypatch, capsys) -> None:

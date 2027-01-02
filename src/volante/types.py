@@ -256,7 +256,8 @@ class RunResult:
     # at the point it is read.
     cost_estimated: bool = False
     # Human-readable note about a capability this run did NOT have (currently: code
-    # execution withheld, or running unisolated). Surfaced on success AND failure so a
+    # execution withheld, or running unisolated), a price it could not know, or Python in the
+    # answer that did not parse. Surfaced on success AND failure so a
     # caller with no terminal — an IDE MCP client, the Web UI — can tell a full-capability
     # answer from a degraded one instead of silently receiving unexecuted code.
     capability_notice: str | None = None
