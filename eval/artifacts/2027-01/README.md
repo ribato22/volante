@@ -1,7 +1,7 @@
 # One call against orchestration, on two GLM models (January 2027)
 
 These are the results of [a protocol](../../PROTOCOL-2027-01.md) that was published before any data
-was collected. Everything ran on 2 January 2027 with Volante 0.11.1.
+was collected. Both passes ran on 2 January 2027 with Volante 0.11.1.
 
 **The answers in the `.runs.jsonl` files were written by AI models**: GLM-5.3-Flash and GLM-5.4 from
 Z.ai, called through its API. They are here as evidence, not as code to use.
@@ -23,6 +23,9 @@ One call already solved 18 of the 19 goals in full, so almost nothing was left t
 spread found here, 19 goals have an 80% chance of showing a real difference of 0.156. A smaller one
 can exist without being seen.
 
+Orchestration minus one call, over all 19 goals, is the one result that the protocol set beforehand.
+Everything else on this page is descriptive, costs and times included.
+
 ## The one goal that differs
 
 `guardkit` asks for 24 functions in one module.
@@ -31,34 +34,39 @@ can exist without being seen.
   too early. Python cannot load the file, so the score is 0. With that one example replaced, the
   module passes every hidden test. That was checked afterwards and does not count.
 - **Orchestration** gave the functions to two workers. One of them made the same mistake in the same
-  function. The next worker had to join the two halves and run the result. It reported the mistake
-  and corrected it. The score is 1.
-- **The agentic arm** used all 65,536 tokens that this study allows for a call before it gave an
-  answer. The score is 0.
+  function. The next worker had to join the two halves and run the result. By its own account it
+  corrected the mistake while it joined them, before it ran anything. The score is 1.
+- **The agentic arm** used all 65,536 tokens that this study allows for a call and gave no answer.
+  The score is 0.
 
 So a second look helped here. Each arm ran once, so this does not say how often it would.
 
 Finding such a mistake does not take orchestration. Volante's verifier was run afterwards on the
-saved answer of the single call, with three checks taken from the goal. It reported
-`checks could not run: SyntaxError: unterminated string literal (detected at line 584)`.
+saved answer of the single call, with three checks written by hand from the goal. It reported
+`checks could not run: SyntaxError: unterminated string literal (detected at line 584)`. It only
+reports: the answer stays wrong until somebody corrects it.
 
-## GLM-5.4 on the six `wide` goals
+## GLM-5.4 on the six `wide` goals (descriptive)
 
-These goals need edits in several files of a small project. **None showed a difference.** Five of
-the six were measured, and all five have full marks in every arm. With only ties, the interval has
-no width and proves nothing more.
+These goals need edits in several files of a small project. Five of the six were measured, and
+**none of the five showed a difference**: all have full marks in every arm. With only ties, the
+interval has no width and proves nothing more.
 
 | GLM-5.4, 5 goals | One call | Orchestration | Agentic |
 |---|---|---|---|
 | Mean score | 1.000 | 1.000 | 1.000 |
 | Cost | $0.12 | $1.95 | $0.49 |
 | Cost, against one call | 1.0x | 15.8x | 4.0x |
-| Median time of a goal | 37 s | 254 s | 68 s |
+| Median time for a goal | 37 s | 254 s | 68 s |
 
-The sixth goal, `gradekit_kind`, was not measured: the cap was reached while it ran. What it had
-answered by then is in the file, but it is not scored.
+This pass made one call at a time, so orchestration could not run its workers side by side. That
+makes its time longer than it has to be.
 
-## Each suite
+The sixth goal, `gradekit_kind`, was not measured. The cap stopped its orchestration before there
+was an answer, and its agentic arm before the first call. The goal still cost US$0.34. Its rows
+are in `glm54-wide.runs.jsonl`, and the scores in them do not count.
+
+## Each suite (descriptive)
 
 | Suite | Goals | Arm | Mean | Minus one call | 95% interval | Better, equal, worse | Cost, against one call |
 |---|---|---|---|---|---|---|---|
@@ -73,13 +81,15 @@ answered by then is in the file, but it is not scored.
 | `wide`, GLM-5.4 | 5 | orchestration | 1.000 (one call 1.000) | +0.000 | +0.000 to +0.000 | 0, 5, 0 | 15.8x |
 | `wide`, GLM-5.4 | 5 | agentic | 1.000 (one call 1.000) | +0.000 | +0.000 to +0.000 | 0, 5, 0 | 4.0x |
 
-Two `depth` goals are too few for a useful interval.
+The intervals are Student's t over the goals. `+0.000 to +0.000` means that every goal tied. Such an
+interval has no width and proves nothing. Two `depth` goals are too few for a useful one.
 
-## Other results
+## Other results (descriptive)
 
-- Only two answers scored below 1, both on `guardkit`. Both were read, and both were graded rightly.
+- Of the answers that count, two scored below 1, both on `guardkit`. Both were read, and both were
+  graded rightly.
 - Ten goals ask for tests and a README. Every answer to them had both, in every arm.
-- Orchestration always gave an answer.
+- Orchestration gave an answer to every goal that was measured.
 
 ## How it ran
 
@@ -90,18 +100,20 @@ Two `depth` goals are too few for a useful interval.
   Pass 2 made 85 calls, one at a time, and none failed.
 - **Cap of pass 2.** It was US$2.87. The pass ended at US$2.91, because a call that is under way
   still finishes.
-- **Spending.** US$4.57 of the US$5, computed from the tokens that the API reported and the list
-  prices.
+- **Spending.** US$4.57 of the US$5 is on record, computed from the tokens that the API reported and
+  the list prices.
 
 | What | US$ |
 |---|---|
 | Check runs on `slugify` | 0.16 |
-| Trial runs on other goals, before version 0.11.1 | 0.20 |
+| Trial runs on other goals, and test calls | 0.20 |
 | Pass 1 | 1.30 |
 | Pass 2 | 2.91 |
 
-Five calls of the trial runs were stopped by hand and reported no tokens. They are not in the table.
-They can have cost US$0.16 at most, and the cap of pass 2 was lowered by that amount.
+Some calls before pass 1 left no record of their tokens and are not in the table. A check run and a
+trial run were stopped by hand while at most five calls were open, and ten test calls were made
+without noting what they used. Even at full length they cost less than US$0.30 together, so the
+whole stayed below US$5.
 
 ## Limits
 
@@ -110,6 +122,10 @@ matter most for reading the result:
 
 - Every goal ran once in each arm.
 - The goals are easy for a model like this. The result says nothing about harder ones.
+- The arms are not exactly what the command line runs. Every call asked for temperature 1, and one
+  call got the goal alone. `volante GOAL` asks for 0.7 and adds a short system prompt.
+- On the `repo` goals, and so in all of pass 2, orchestration joined the workers' files without a
+  last model call. `volante --orchestrate` always makes that call, so it costs more there.
 - Claude Code, an AI agent, prepared the study, ran it and read the answers that scored below 1.
 
 ## Every goal
@@ -154,8 +170,9 @@ Each cell gives one call, orchestration and agentic, in that order.
 | `check.json` | The last check run before pass 1, with the final code |
 | `*.runs.jsonl` | Every answer in full, one line for each arm and repeat, written by the models |
 
-The report can be printed again without a key and without cost:
+The report of each pass can be printed again without a key and without cost:
 
 ```bash
-uv run python -m eval.run --report eval/artifacts/2027-01/flash-*.json
+uv run python -m eval.run --report eval/artifacts/2027-01/flash-1-eval.json eval/artifacts/2027-01/flash-1-depth.json eval/artifacts/2027-01/flash-1-repo.json
+uv run python -m eval.run --report eval/artifacts/2027-01/glm54-wide.json
 ```

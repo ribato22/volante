@@ -1,8 +1,9 @@
-# The one benchmark story (2026-08-14)
+# The one benchmark story (2026-08-14, last scene 2027-01-02)
 
 One concrete, reproducible account of what Volante (a transparent, user-owned LLM
 router) actually does for you, built entirely from numbers the repo measured and
-published in `eval/artifacts/README.md`. Nothing here is a claim in search of data —
+published in `eval/artifacts/README.md`, and for the last scene in
+`eval/artifacts/2027-01/README.md`. Nothing here is a claim in search of data —
 every figure cites the run that produced it, and the story's third act is about the
 numbers this project had to walk back after re-measurement.
 
@@ -102,9 +103,12 @@ With GLM-5.4, the five goals that the budget covered are ties at full marks, and
 
 The one goal that differs says more than the mean. Asked for 24 functions, the model put `"""` into
 an example inside a docstring, and Python could not load the file. In orchestration a worker made
-the same mistake, and the next worker, told to join the parts and run them, corrected it. A second
-look helped, and a cheaper one would have done: `--verify` runs the answer, and its checks stop at
-that very line.
+the same mistake, and the next worker corrected it while it joined the parts. So a second look
+helped. Volante's verifier sees this mistake too: run on the single answer, its checks stop at a
+`SyntaxError`. But it only reports, and somebody still has to correct the answer.
+
+Each goal ran once, and these goals are easy for current models. So this scene says nothing about
+harder work.
 
 ## Reproducing the story
 

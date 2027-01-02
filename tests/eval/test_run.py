@@ -441,6 +441,14 @@ def test_the_january_2027_page_says_what_its_files_say(capsys) -> None:
     assert "better on 1 goals, equal on 18, worse on 0" in out
     assert "[95% interval -0.058 to +0.163]" in page
     assert "| Mean score, from 0 to 1 | 0.947 | 1.000 | 0.947 |" in page
+    for name in ("flash-1-eval", "flash-1-depth", "flash-1-repo", "glm54-wide"):
+        saved = json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
+        for g in saved["result"]["per_goal"]:
+            arms = [g["arms"][a] for a in _ARM_NAMES]
+            score = ", ".join(f"{a['composite']:.2f}" for a in arms)
+            cents = ", ".join(f"{100 * a['cost']:.1f}" for a in arms)
+            seconds = ", ".join(f"{a['ms'] / 1000:.0f}" for a in arms)
+            assert f"| `{g['id']}` | {score} | {cents} | {seconds} |" in page
 
 
 def test_a_suite_split_over_two_runs_reads_as_one(capsys, tmp_path) -> None:
