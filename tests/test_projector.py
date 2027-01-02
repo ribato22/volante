@@ -182,3 +182,17 @@ def test_a_one_call_goal_is_sent_once_and_whole() -> None:
     assert user == goal
     assert "KEEP THE MIDDLE" not in system
     assert "COMPLETE contents" in system
+
+
+def test_only_a_worker_with_tools_hears_that_its_files_are_not_passed_on() -> None:
+    """A real model wrote two files and only described the second one. The next worker found an
+    empty workspace and had to write that file again."""
+    projector = Projector(Registry([_model()]))
+
+    def system(mode: str) -> str:
+        task = Task(id="t1", description="write and run it", type="code", mode=mode)
+        board = Blackboard(goal="a goal", plan=[task])
+        return str(projector.project(task, "test/model", board).messages[0].content)
+
+    assert "Only your final message is passed on" in system("agentic")
+    assert "Only your final message is passed on" not in system("one_shot")

@@ -37,6 +37,14 @@ _WHOLE_FILES = (
     "answer, it is a broken file. "
 )
 
+# For a task with tools. A worker that took its workspace for the delivery described the files
+# it had written, and the next one found none of them.
+_HAND_OVER = (
+    "Only your final message is passed on, not the files that you write with a tool. Put the "
+    "complete contents of every file you made or changed in that message. Files of earlier "
+    "workers reach you only as text in your task, never on disk. "
+)
+
 
 def model_input_token_budget(context_window: int, max_output_tokens: int) -> int:
     """Conservative input-token budget after output reserve and safety margin."""
@@ -114,6 +122,7 @@ class Projector:
             "You are a specialized worker in an AI orchestration engine. "
             "Execute the assigned task using only the provided context. "
             f"{_WHOLE_FILES}"
+            f"{_HAND_OVER if task.mode == 'agentic' else ''}"
             "Respond in the same language as the overall goal. "
             "Overall goal: "
         )
