@@ -417,12 +417,8 @@ def test_retryable_error_retries_then_fails_and_records_str_err(monkeypatch) -> 
     assert "rate limited" in status_entries[0].payload
 
 
-def test_timeout_is_retryable_then_fails(monkeypatch) -> None:
-    async def _fast_sleep(delay: float) -> None:
-        return None
-
-    monkeypatch.setattr("volante.runtime.asyncio.sleep", _fast_sleep)
-
+def test_a_worker_that_used_up_its_time_is_not_started_again() -> None:
+    """Three times 15 minutes, and three bills, for a model that writes without end."""
     cm = CostMeter()
     projector = _StubProjector()
     hanging = _HangingProvider("m_slow")
@@ -434,8 +430,7 @@ def test_timeout_is_retryable_then_fails(monkeypatch) -> None:
 
     assert result.status == "failed"
     assert result.failed_task == "T1"
-    # asyncio.wait_for -> TimeoutError diperlakukan retryable => 3 percobaan time-out.
-    assert hanging.calls == 3
+    assert hanging.calls == 1
 
 
 def test_unexpected_exception_is_recorded_not_raised() -> None:
@@ -674,6 +669,26 @@ def test_reroute_quota_exhausted_tries_next_candidate_no_sleep(monkeypatch) -> N
     assert recording_b.seen_max_tokens == [2_048]
     # Reroute quota TANPA sleep (Codex hard-pause: backoff detik-an percuma).
     assert slept == []
+
+
+def test_a_worker_that_used_up_its_time_goes_to_the_next_model() -> None:
+    cm = CostMeter()
+    hanging, other = _HangingProvider("mA"), _RecordingProvider("mB")
+    runtime = Runtime(
+        _StubSupervisor([Task(id="T1", description="only", type="code", mode="one_shot")]),
+        _RankRouter({"T1": ["mA", "mB"]}),
+        _StubProjector(),
+        Worker(providers={"mA": hanging, "mB": other}, cost_meter=cm),
+        _StubSynthesizer(),
+        _registry("mA", "mB"),
+        cm,
+        call_timeout=0.01,
+    )
+
+    result = runtime.execute("build")
+
+    assert result.partial_artifacts == {"T1": "art-B"}
+    assert hanging.calls == 1
 
 
 def test_non_quota_error_fails_without_walking_candidates() -> None:

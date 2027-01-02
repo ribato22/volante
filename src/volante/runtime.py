@@ -710,14 +710,13 @@ class Runtime:
                 # attempt 0..max_retries inclusive => (max_retries + 1) tries.
                 for attempt in range(self.max_retries + 1):
                     req.attempt = attempt
+                    limit = asyncio.timeout(self.call_timeout)
                     try:
                         # Reserve immediately before every provider attempt, not
                         # once per task. Retries therefore consume real quota too.
                         self._before_model_call(model_id)
-                        resp = await asyncio.wait_for(
-                            self.worker.run_one_shot(req, model_id, worker_cb),
-                            timeout=self.call_timeout,
-                        )
+                        async with limit:
+                            resp = await self.worker.run_one_shot(req, model_id, worker_cb)
                         note_success(model_id)
                         if not _text_of(resp.content).strip():
                             raise EmptyOutputError(phase="worker model")
@@ -752,11 +751,13 @@ class Runtime:
                                 )
                             )
                             break
-                        # Retry on the SAME candidate only for transient/timeout.
+                        # Retry on the SAME candidate only for transient/timeout. Not when
+                        # the time above ran out: the model was still writing, and another
+                        # try would take as long and cost as much.
                         retryable = isinstance(err, TimeoutError) or (
                             isinstance(err, ProviderError) and err.retryable
                         )
-                        if retryable and attempt < self.max_retries:
+                        if retryable and attempt < self.max_retries and not limit.expired():
                             await asyncio.sleep(0.5 * 2**attempt + random.uniform(0, 0.25))
                             continue
                         if retryable:
