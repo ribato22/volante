@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "volante",
   "display_name": "Volante",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "One command for all the AI models you have. Volante sends your goal to one of them, moves on to the next if that one is down, and says which model answered and what it cost.",
   "author": { "name": "ribato22", "url": "https://github.com/ribato22/volante" },
   "homepage": "https://github.com/ribato22/volante",
@@ -16,7 +16,7 @@
     "entry_point": "",
     "mcp_config": {
       "command": "uvx",
-      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.1", "volante-mcp"],
+      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.2", "volante-mcp"],
       "env": {
         "ANTHROPIC_API_KEY": "${user_config.anthropic_api_key}",
         "ANTHROPIC_MODELS": "${user_config.anthropic_models}",

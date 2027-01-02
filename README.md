@@ -37,7 +37,7 @@ Other MCP clients start Volante with the command below. The full documentation h
 [the settings for Cursor, VS Code, Codex, Gemini CLI and Claude Desktop](https://github.com/ribato22/volante/blob/main/docs/engine.md#in-your-ide-vscode--mcp).
 
 ```bash
-uvx --python 3.12 --from "volante[mcp]==0.12.1" volante-mcp
+uvx --python 3.12 --from "volante[mcp]==0.12.2" volante-mcp
 ```
 
 ## Connect your models

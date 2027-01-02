@@ -20,7 +20,7 @@ Then, in Claude Code:
 ```
 
 The plugin launches the server with `uvx`, which uses that installation if it has the pinned version,
-`volante[mcp]==0.12.1`. If not, `uvx` fetches the pinned version from PyPI while Claude Code waits for
+`volante[mcp]==0.12.2`. If not, `uvx` fetches the pinned version from PyPI while Claude Code waits for
 the server. The first time that is about 50 MB, and Claude Code gives up after 30 seconds. If it
 reports that the server failed to connect, run the `uv` command, then open `/mcp` and choose
 Reconnect.

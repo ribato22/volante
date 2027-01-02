@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.2] - 2027-01-03
+
+**Volante has an icon, and its descriptions use plain words. It runs as before.**
+
 ### Added
 - The Claude Code plugin and the Claude Desktop bundle have an icon. It is a steering wheel, which is
   what the word "volante" means. The drawing is in [docs/icon.svg](docs/icon.svg).

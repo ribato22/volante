@@ -1,7 +1,7 @@
 {
   "name": "volante",
   "description": "One command for all the AI models you have. Volante sends your goal to one of them, moves on to the next if that one is down, and says which model answered and what it cost. Adds the volante_run tool and the /volante:run command.",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "author": {
     "name": "ribato22"
   },
