@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **The MCP server starts on computers with an older default Python.** `uvx` runs a package on the
+  first Python it finds, and when it is asked for `volante[mcp]` it does not look for a newer one.
+  Where the first one is older than 3.11.10, as on Ubuntu 22.04 and Debian 12, the server never
+  started. That was so for the Claude Code plugin, the MCPB bundle, the Smithery and MCP Registry
+  entries, and every command in the documentation. They now ask for Python 3.12, and `uvx`
+  downloads it when it is missing. If you added the server by hand, put `--python 3.12` in front of
+  `--from`.
+
 ## [0.12.0] - 2027-01-02
 
 **An answer with broken Python goes back to the model once, and orchestration was compared with one

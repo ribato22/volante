@@ -16,6 +16,7 @@
       "version": "0.12.0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
+        { "type": "named", "name": "--python", "value": "3.12" },
         { "type": "named", "name": "--from", "value": "volante[mcp]==0.12.0" },
         { "type": "positional", "value": "volante-mcp" }
       ],

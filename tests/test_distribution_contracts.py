@@ -13,6 +13,10 @@ from volante.bootstrap import NoProvidersConfiguredError, build_providers_from_e
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_MCP_PACKAGE = f"volante[mcp]=={__version__}"
+# uvx runs a tool on the first Python it finds. For a package with an extra it does not look for
+# a newer one, so without `--python` the server never started where that is older than 3.11.10.
+# 3.12 is also the Python of the sandbox image.
+LAUNCH_ARGS = ["--python", "3.12", "--from", PINNED_MCP_PACKAGE, "volante-mcp"]
 
 FAMILY_METADATA_SUFFIXES = {
     "MODELS",
@@ -212,7 +216,7 @@ def test_smithery_exposes_the_complete_inventory_contract() -> None:
     assert "CODEX_ENABLED: config.codexEnabled ? '1' : '0'" in command
     assert "String(config.claudeCodeEnabled" not in command
     assert "String(config.codexEnabled" not in command
-    assert f"args: ['--from', '{PINNED_MCP_PACKAGE}', 'volante-mcp']" in command
+    assert f"args: {LAUNCH_ARGS}" in command
 
 
 def test_official_registry_exposes_the_complete_inventory_contract() -> None:
@@ -227,15 +231,15 @@ def test_official_registry_exposes_the_complete_inventory_contract() -> None:
 
 def test_every_distribution_launch_pins_the_shipped_mcp_entrypoint() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    expected_args = ["--from", PINNED_MCP_PACKAGE, "volante-mcp"]
     mcpb = _json("mcpb/manifest.json")["server"]["mcp_config"]
     plugin = _json("plugins/volante/.mcp.json")["mcpServers"]["volante"]
     server_package = _json("server.json")["packages"][0]
 
     assert pyproject["project"]["scripts"]["volante-mcp"] == "volante_mcp:main"
     assert mcpb["command"] == plugin["command"] == "uvx"
-    assert mcpb["args"] == plugin["args"] == expected_args
+    assert mcpb["args"] == plugin["args"] == LAUNCH_ARGS
     assert server_package["runtimeArguments"] == [
+        {"type": "named", "name": "--python", "value": "3.12"},
         {"type": "named", "name": "--from", "value": PINNED_MCP_PACKAGE},
         {"type": "positional", "value": "volante-mcp"},
     ]
@@ -243,6 +247,10 @@ def test_every_distribution_launch_pins_the_shipped_mcp_entrypoint() -> None:
     for path in ("README.md", "mcpb/README.md", "plugins/volante/README.md"):
         pins = set(re.findall(r"volante\[mcp\]==[\w.]+", (ROOT / path).read_text(encoding="utf-8")))
         assert pins == {PINNED_MCP_PACKAGE}, path
+        # The documented commands too, in the shell and in JSON.
+        text = re.sub(r'[",]', "", (ROOT / path).read_text(encoding="utf-8"))
+        for before in text.split("--from volante[mcp]")[:-1]:
+            assert before.endswith("--python 3.12 "), (path, before[-60:])
 
     marketplace = _json(".claude-plugin/marketplace.json")
     assert marketplace["plugins"][0]["source"] == "./plugins/volante"

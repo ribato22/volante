@@ -171,11 +171,16 @@ Requires **Python 3.11.10+** (the floor is a security boundary — see
 **Install it:**
 
 ```bash
-pip install volante          # the CLI and the library
-pip install "volante[mcp]"   # ...plus the MCP server, for IDE use
+uv tool install --python 3.12 volante   # the CLI, in an environment of its own
+pip install volante                     # or the CLI and the library, in yours
+pip install "volante[mcp]"              # ...plus the MCP server, for IDE use
 volante --version
-volante --list-models        # what your environment currently offers, offline
+volante --list-models                   # what your environment currently offers, offline
 ```
+
+Look at the version it prints. On Python 3.11.0 to 3.11.9, `pip` installs 0.3.0 without a word,
+because that was the last release to allow them. `uvx` and `uv tool install` do the same without
+`--python` when such a Python is the first one they find.
 
 `volante` needs at least one configured provider before it can run a goal — see
 [Providers](#providers) for the two-line setup. Until then `--list-models` and `--help` work and
@@ -538,7 +543,7 @@ Install it clone-free (recommended), or from a source checkout:
 
 ```bash
 # clone-free — uv fetches the published package + the `mcp` extra on demand:
-uvx --from "volante[mcp]==0.12.0" volante-mcp
+uvx --python 3.12 --from "volante[mcp]==0.12.0" volante-mcp
 
 # or install it and run the console script:
 pip install "volante[mcp]==0.12.0"   # then:
@@ -551,7 +556,7 @@ uv sync --extra mcp && uv run --extra mcp python -m volante_mcp
 Register it with your client. **Claude Code** — one command:
 
 ```bash
-claude mcp add volante -- uvx --from "volante[mcp]==0.12.0" volante-mcp
+claude mcp add volante -- uvx --python 3.12 --from "volante[mcp]==0.12.0" volante-mcp
 ```
 
 **Cursor / VS Code / Windsurf** — add to the client's MCP config (e.g. `.cursor/mcp.json`, or
@@ -562,7 +567,7 @@ VS Code's `.vscode/mcp.json` under a `"servers"` key):
   "mcpServers": {
     "volante": {
       "command": "uvx",
-      "args": ["--from", "volante[mcp]==0.12.0", "volante-mcp"]
+      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.0", "volante-mcp"]
     }
   }
 }
@@ -593,10 +598,10 @@ Requires [`uv`](https://docs.astral.sh/uv/) on your PATH (the plugin launches th
 **Other MCP clients (Codex, Cursor, Windsurf, Gemini CLI, Cline).** These don't have a plugin
 marketplace — they consume MCP servers via config. Point them at the same launch command:
 
-- **OpenAI Codex CLI** — `codex mcp add volante -- uvx --from "volante[mcp]==0.12.0" volante-mcp`
+- **OpenAI Codex CLI** — `codex mcp add volante -- uvx --python 3.12 --from "volante[mcp]==0.12.0" volante-mcp`
   (writes an `[mcp_servers.volante]` block to `~/.codex/config.toml`; add providers with repeated
   `--env KEY=VALUE`).
-- **Gemini CLI** — `gemini mcp add volante uvx -- --from "volante[mcp]==0.12.0" volante-mcp`
+- **Gemini CLI** — `gemini mcp add volante uvx -- --python 3.12 --from "volante[mcp]==0.12.0" volante-mcp`
   (the `--` is required because Volante's first arg is `--from`).
 - **Cursor / Windsurf / Cline / Roo** — add the standard `mcpServers` entry to the client's MCP
   config (`~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or the Cline settings):
@@ -604,7 +609,7 @@ marketplace — they consume MCP servers via config. Point them at the same laun
   ```json
   { "mcpServers": { "volante": {
       "command": "uvx",
-      "args": ["--from", "volante[mcp]==0.12.0", "volante-mcp"],
+      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.0", "volante-mcp"],
       "env": { "CLAUDE_CODE_ENABLED": "1", "ANTHROPIC_API_KEY": "sk-ant-..." }
   } } }
   ```
@@ -623,8 +628,8 @@ endpoint), that's the CLI bundle path, not the "publish a URL" web form:
 npx -y @smithery/cli mcp publish ./volante-<version>.mcpb -n <your-namespace>/volante
 ```
 
-The bundle wraps `uvx --from "volante[mcp]==0.12.0" volante-mcp`, so it runs locally and your
-subscription CLIs + API keys work as usual (needs `uv` on PATH).
+The bundle wraps `uvx --python 3.12 --from "volante[mcp]==0.12.0" volante-mcp`, so it runs locally
+and your subscription CLIs + API keys work as usual (needs `uv` on PATH).
 
 ## Providers
 

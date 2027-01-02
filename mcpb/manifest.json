@@ -15,7 +15,7 @@
     "entry_point": "",
     "mcp_config": {
       "command": "uvx",
-      "args": ["--from", "volante[mcp]==0.12.0", "volante-mcp"],
+      "args": ["--python", "3.12", "--from", "volante[mcp]==0.12.0", "volante-mcp"],
       "env": {
         "ANTHROPIC_API_KEY": "${user_config.anthropic_api_key}",
         "ANTHROPIC_MODELS": "${user_config.anthropic_models}",
