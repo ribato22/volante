@@ -69,3 +69,10 @@ def test_the_model_hears_what_the_docker_sandbox_lacks(tmp_path) -> None:
 
     assert "no pytest, no network" in isolated
     assert "pytest" not in on_this_machine
+
+
+def test_an_image_of_the_caller_is_not_called_empty(tmp_path) -> None:
+    """Somebody who brings an image with pytest in it wants the model to use pytest."""
+    own_image = RunPythonTool(DockerSandbox(tmp_path, image="my/python-with-pytest"))
+
+    assert "pytest" not in own_image.spec.description

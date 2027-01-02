@@ -27,23 +27,24 @@ _PULL_TIMEOUT_S = 600.0
 # Images this process has seen here, so looking one up costs a single docker call.
 _LOCAL_IMAGES: set[str] = set()
 
+_IMAGE = "python:3.12-slim"
+# Told to the model with the tool, or it spends its turns finding out.
+_LIMITS = (
+    " There is the standard library and nothing else: no pytest, no network, nothing can be"
+    " installed. Each call is a new process, and only files in the current directory are kept."
+)
+
 
 class DockerSandbox:
     """Container-isolated sandbox (same interface as Sandbox). Fixes the honest limits
     of the macOS subprocess sandbox: --network none (network), mounts only the workspace
     (disk), cgroup limits (memory). Opt-in via sandbox_for()."""
 
-    # Told to the model with the tool, or it spends its turns finding out.
-    limits = (
-        " There is the standard library and nothing else: no pytest, no network, nothing can be"
-        " installed. Each call is a new process, and only files in the current directory are kept."
-    )
-
     def __init__(
         self,
         workspace: Path,
         timeout_s: float = 15.0,
-        image: str = "python:3.12-slim",
+        image: str = _IMAGE,
         mem_mb: int = 512,
         cpus: float = 1.0,
         pids: int = 128,
@@ -61,6 +62,7 @@ class DockerSandbox:
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.timeout_s = timeout_s
         self.image = image
+        self.limits = _LIMITS if image == _IMAGE else ""  # callers know their own image
         self.mem_mb = mem_mb
         self.cpus = cpus
         self.pids = pids
