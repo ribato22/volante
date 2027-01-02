@@ -188,9 +188,9 @@ volante --version
 volante --list-models                   # what your environment currently offers, offline
 ```
 
-Look at the version it prints. On Python 3.11.0 to 3.11.9, `pip` installs 0.3.0 without a word,
-because that was the last release to allow them. `uvx` and `uv tool install` do the same without
-`--python` when such a Python is the first one they find.
+On a Python older than 3.11.10, `pip` stops with `No matching distribution found for volante`. `uvx`
+stops too when you ask it for `volante[mcp]` and such a Python is the first one it finds. With
+`--python 3.12` it does not.
 
 `volante` needs at least one configured provider before it can run a goal — see
 [Providers](#providers) for the two-line setup. Until then `--list-models` and `--help` work and

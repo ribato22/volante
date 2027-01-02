@@ -22,8 +22,8 @@ no server of its own, so your goal goes straight to the models you set up.
 uv tool install --python 3.12 volante
 ```
 
-`pip install volante` works in an environment with Python 3.11.10 or newer. On an older 3.11, pip
-installs the outdated 0.3.0 without telling you.
+`pip install volante` works in an environment with Python 3.11.10 or newer. On an older one, pip stops
+with `No matching distribution found for volante`.
 
 For Claude Code there is a plugin, which needs uv too. It adds the command `/volante:run`.
 

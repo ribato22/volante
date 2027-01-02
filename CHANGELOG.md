@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format is based on
   of the answers are wrong, and `--verify` found two of them. In two other runs the answer was right
   and a check was wrong.
 - When no model is set up, the message links to the list of settings.
+- 0.3.0 is yanked on PyPI. It was the last release that allowed Python 3.11.0 to 3.11.9, so pip
+  installed it there without a word. Now pip stops with an error.
 
 ### Fixed
 - **The MCP server starts on computers with an older default Python.** `uvx` runs a package on the
