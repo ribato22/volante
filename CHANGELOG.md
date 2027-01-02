@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **An answer with broken Python goes back to the model once.** In the comparison below, one call
+  failed one goal of 19: an example in a docstring held the quotes that end it, and Python could not
+  load the file. When a Python file in an answer does not parse, Volante now shows the same model
+  the faulty line and asks for the whole answer again. A `notice` in the summary says so.
+  - The second answer is used only when its Python parses and no code block, class or function is
+    missing from it. Otherwise you get the first one, and the notice gives the line and the reason.
+  - An answer that parses costs no second call. Of the 75 answers saved in that comparison, the
+    check picks out only the broken one. It uses the Python that Volante runs on.
+  - In the library, your `on_text` also gets a sentence from Volante about it. While the second
+    answer is written it gets empty texts, so that it can still stop the run.
+  - What this does to the results has not been measured.
 - **Orchestration was compared with one call again, on current models.**
   [The protocol](eval/PROTOCOL-2027-01.md) was published first, and
   [the results](eval/artifacts/2027-01/README.md) hold every answer. With GLM-5.3-Flash, one call
@@ -14,6 +25,16 @@ All notable changes to this project are documented here. The format is based on
   to +0.163], so no difference was shown. With GLM-5.4, five goals were all ties at full marks, at
   15.8 times the cost. Each goal ran once, and the goals are easy for current models.
   `volante --help` now quotes this comparison next to the older one.
+
+### Fixed
+- **Orchestration keeps the complete answer it has.** Synthesis already asked again when Python in
+  its answer did not parse. When that second call failed or ran out of time, the run lost the first
+  answer with it. And a second answer that parsed was always used, even if it left files out.
+- **Orchestration says that it asked again.** Two complete answers used to stream in a row, without
+  a word about why. Now only the first one streams, and the result has the same `notice`.
+- **Orchestration no longer pays for a second call over a console session or a signature in a
+  README.** The check took them for broken files. It would have picked out two valid answers of the
+  same 75.
 
 ## [0.11.1] - 2027-01-02
 

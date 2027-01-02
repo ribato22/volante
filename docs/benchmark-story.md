@@ -107,6 +107,9 @@ the same mistake, and the next worker corrected it while it joined the parts. So
 helped. Volante's verifier sees this mistake too: run on the single answer, its checks stop at a
 `SyntaxError`. But it only reports, and somebody still has to correct the answer.
 
+Since this comparison, Volante gives an answer with such a mistake back to the model once. What that
+does to the results has not been measured.
+
 Each goal ran once, and these goals are easy for current models. So this scene says nothing about
 harder work.
 

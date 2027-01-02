@@ -69,6 +69,11 @@ Built without an orchestration framework (no LangChain / CrewAI / LiteLLM).
   that. It reports three states, including "not enough evidence" when your goal states no expected
   result. Measured: 0 false positives and 0 false negatives across 8 goals against a coarse defect,
   5 of 6 caught against edit-shaped ones. A clean report is evidence, not a guarantee.
+- **Broken Python goes back once.** When a Python file in the answer does not parse, the same model
+  is shown the faulty line and asked for the whole answer again. That is a second call, and a
+  `notice` in the summary says so. An answer that parses costs nothing extra. If the second answer
+  does not parse either, or leaves something out, you keep the first one and the notice names the
+  line. The check uses the Python that Volante runs on.
 - **Cost & honesty.** A `CostMeter` tallies per-model usage and cost, and propagates an *estimated*
   flag when a provider returns no usage.
 - **Forgery-resistant evaluation that reports its own power.** A 3-arm eval (baseline vs.
@@ -353,6 +358,10 @@ Orchestration minus one call is +0.053 [95% interval -0.058 to +0.163]: no diffe
 With GLM-5.4, five goals that need edits in several files are all ties at full marks, and
 orchestration cost 15.8x as much.
 
+The goal that one call failed came down to one Python file that does not parse. Volante now gives
+such an answer back to the model once. That came after this comparison, so the figures do not
+include it.
+
 Each goal ran once, and these goals are easy for current models. So this says nothing about harder
 work. [The results](https://github.com/ribato22/volante/blob/main/eval/artifacts/2027-01/README.md)
 list the other limits and hold every answer in full.
@@ -454,7 +463,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-That is one model call. To plan a task DAG instead, build the factory with
+That is one model call, or two when a Python file in the first answer does not parse. To plan a
+task DAG instead, build the factory with
 `await volante.make_verified_runtime_factory(registry, providers, model_id)` and call
 `aexecute` in place of `aanswer`.
 

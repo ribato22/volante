@@ -46,6 +46,9 @@ saved answer of the single call, with three checks written by hand from the goal
 `checks could not run: SyntaxError: unterminated string literal (detected at line 584)`. It only
 reports: the answer stays wrong until somebody corrects it.
 
+After this comparison, Volante began to give an answer with such a mistake back to the model once.
+No figure on this page includes that.
+
 ## GLM-5.4 on the six `wide` goals (descriptive)
 
 These goals need edits in several files of a small project. Five of the six were measured, and
